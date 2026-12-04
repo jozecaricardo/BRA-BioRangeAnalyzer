@@ -9,7 +9,7 @@ mod_bgb_analysis_ui <- function(id) {
   ns <- shiny::NS(id)
 
   shiny::tagList(
-    shiny::h4("Step 5: Run Analysis"),
+    shiny::h4("Step 11: Run Analysis"),
     shiny::hr(),
 
     # Guidance text

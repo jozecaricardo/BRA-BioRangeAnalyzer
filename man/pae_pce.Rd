@@ -19,7 +19,8 @@ pae_pce(
   ymin = NULL,
   ymax = NULL,
   use_hatching = TRUE,
-  hatching_angles = NULL
+  hatching_angles = NULL,
+  bin_column_name_input = NULL
 )
 }
 \arguments{

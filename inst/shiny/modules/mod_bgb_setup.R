@@ -9,7 +9,7 @@ mod_bgb_setup_ui <- function(id) {
   ns <- shiny::NS(id)
 
   shiny::tagList(
-    shiny::h4("Step 4: BioGeoBEARS Configuration"),
+    shiny::h4("Step 10: BioGeoBEARS Configuration"),
     shiny::hr(),
 
     # Guidance text

@@ -9,7 +9,7 @@ mod_export_formats_ui <- function(id) {
   ns <- shiny::NS(id)
 
   shiny::tagList(
-    shiny::h4("Step 3: Export Data Formats"),
+    shiny::h4("Step 8: Export Data Formats"),
     shiny::hr(),
 
     # Guidance text

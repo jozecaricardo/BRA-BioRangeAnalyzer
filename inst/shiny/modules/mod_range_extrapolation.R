@@ -9,7 +9,7 @@ mod_range_extrapolation_ui <- function(id) {
   ns <- shiny::NS(id)
 
   shiny::tagList(
-    shiny::h4("Step 2: Range Extrapolation"),
+    shiny::h4("Step 5: Range Extrapolation"),
     shiny::hr(),
 
     # Guidance text

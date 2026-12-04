@@ -7,7 +7,7 @@ function(input, output, session) {
         div(
           style = "background-color: #fff3cd; padding: 15px; border-radius: 4px; margin-bottom: 20px; border-left: 4px solid #ffc107;",
           h5("📊 New: Occurrence Points Distribution Visualization"),
-          p("After running this extrapolation, a new tab will appear in Step 4 showing:", style = "font-weight: bold; margin-bottom: 10px;"),
+          p("After running this extrapolation, a new tab will appear in Step 7 showing:", style = "font-weight: bold; margin-bottom: 10px;"),
           div(
             style = "margin-left: 15px; font-size: 13px;",
             p("🔵 ", strong("Occurrence points:"), " Raw occurrence data points colored by taxon"),
@@ -82,6 +82,7 @@ function(input, output, session) {
     extrap_log = character(0),
     last_extrap_started_at = NULL,
     last_extrap_taxa = character(0),
+    occurrence_raw = NULL,
     analysis_occurrence = NULL,
     analysis_tree = NULL
   )
@@ -1029,6 +1030,8 @@ function(input, output, session) {
         # Standardize and validate the data
         data <- standardize_occurrence_data(data)
         data_store$occurrence <- data
+        # Keep an untouched copy so Step 3 statistics can show the raw data
+        data_store$occurrence_raw <- data
         data_store$analysis_occurrence <- NULL
         data_store$analysis_tree <- NULL
         data_store$problematic_taxa <- NULL
@@ -4119,7 +4122,7 @@ function(input, output, session) {
           }
         }
         
-        # Store the output directory for later access (e.g., loading grids in Step 4)
+        # Store the output directory for later access (e.g., loading grids in Step 7)
         data_store$output_dir <- getwd()
         data_store$regular_grid_res <- grid_res
         data_store$method <- method
@@ -4227,7 +4230,7 @@ function(input, output, session) {
     output$polygons_status <- renderPrint({
       cat("✓ Visual output layers cleared\n")
       cat("Files removed:", length(removed), "\n")
-      cat("Run Step 3 again to regenerate fresh layers.\n")
+      cat("Run Step 5 again to regenerate fresh layers.\n")
     })
   })
   
@@ -5354,7 +5357,7 @@ function(input, output, session) {
       }
       # For occurrence_irregular, check that irregular matrix exists
       if (selected_method == "occurrence_irregular" && is.null(data_store$pres_abs_irregular)) {
-        pae_log_content("Error: No irregular polygon matrix available. Please run Step 3 with 'Irregular polygons + regular grid' workflow first.")
+        pae_log_content("Error: No irregular polygon matrix available. Please run Step 5 with 'Irregular polygons + regular grid' workflow first.")
         return()
       }
     } else {
@@ -5367,7 +5370,7 @@ function(input, output, session) {
       )
       
       if (is.null(method_matrix)) {
-        pae_log_content(paste0("Error: No presence-absence matrix available for the selected method (", selected_method, ").\nPlease go to Step 3, select the desired extrapolation method, and run it first."))
+        pae_log_content(paste0("Error: No presence-absence matrix available for the selected method (", selected_method, ").\nPlease go to Step 5, select the desired extrapolation method, and run it first."))
         return()
       }
       
@@ -5396,7 +5399,7 @@ function(input, output, session) {
         shape <- rgdal::readOGR(shp_path, verbose = FALSE)
         res <- c(input$pae_custom_resol_x, input$pae_custom_resol_y)
       } else if (selected_method == "occurrence_only") {
-        # Use occurrence_only matrix and grid resolution stored in Step 3
+        # Use occurrence_only matrix and grid resolution stored in Step 5
         mat_raw <- data_store$pres_abs_occurrence_only
         res <- data_store$pres_abs_occurrence_only_grid_res
         shape <- data_store$study_area_shapefile
@@ -6323,10 +6326,10 @@ function(input, output, session) {
   }
 
   write_geog_from_current_matrix <- function(file_path) {
-    # Use the matrix generated in Step 6 (BioGeoBEARS Matrix Preparation)
+    # Use the matrix generated in Step 9 (BioGeoBEARS Matrix Preparation)
     mat <- data_store$bgb_matrix
     if (is.null(mat)) {
-      stop("No matrix available from Step 6. Run BioGeoBEARS Matrix Preparation first or upload .data file.")
+      stop("No matrix available from Step 9. Run BioGeoBEARS Matrix Preparation first or upload .data file.")
     }
 
     if ("ROOT" %in% rownames(mat)) {
@@ -7340,7 +7343,7 @@ function(input, output, session) {
 
   output$bgb_input_status <- renderPrint({
     cat("BioGeoBEARS input status\n")
-    cat("- Geographic source:", ifelse(input$bgb_geog_source %||% "current" == "current", "Current matrix (Step 6)", "Uploaded .data file"), "\n")
+    cat("- Geographic source:", ifelse(input$bgb_geog_source %||% "current" == "current", "Current matrix (Step 9)", "Uploaded .data file"), "\n")
     cat("- Tree source:", ifelse(input$bgb_tree_source %||% "step1" == "step1", "Tree from Step 1", "Uploaded Newick file"), "\n")
     if ((input$bgb_geog_source %||% "current") == "current" && !is.null(data_store$bgb_matrix)) {
       mat_status <- data_store$bgb_matrix
@@ -7350,7 +7353,7 @@ function(input, output, session) {
       if (nrow(mat_status) > 0) {
         cat("- Areas in current matrix:", nrow(mat_status), "\n")
         if (!isTRUE(data_store$matrix_is_irregular_aggregated) && nrow(mat_status) > 200) {
-          cat("  Note: many areas can make BioGeoBEARS very slow/unstable. Consider aggregating matrix to irregular subdivisions in Step 3.\n")
+          cat("  Note: many areas can make BioGeoBEARS very slow/unstable. Consider aggregating matrix to irregular subdivisions in Step 5.\n")
         }
       }
     }
@@ -7942,7 +7945,7 @@ function(input, output, session) {
 
   output$ancestral_ranges_status <- renderText({
     if (!nzchar(input$bgb_visual_model %||% "")) {
-      return("Run BioGeoBEARS in Step 7 and select a model to visualize ancestral ranges.")
+      return("Run BioGeoBEARS in Step 11 and select a model to visualize ancestral ranges.")
     }
     res <- bgb_model_results_table()
     warn <- ""
@@ -7967,7 +7970,7 @@ function(input, output, session) {
 
   output$range_uncertainty_status <- renderText({
     if (!nzchar(input$bgb_visual_model %||% "")) {
-      return("Run BioGeoBEARS in Step 7 and select a model to visualize uncertainty pies.")
+      return("Run BioGeoBEARS in Step 11 and select a model to visualize uncertainty pies.")
     }
     err <- bgb_pie_error_text()
     if (!is.null(err) && nzchar(err)) {
@@ -7994,7 +7997,7 @@ function(input, output, session) {
       if (!nzchar(model_name) || is.null(raw) || is.null(raw[[model_name]])) {
         plot.new()
         text(0.5, 0.6, "No BioGeoBEARS model available for export", cex = 1.2)
-        text(0.5, 0.5, "Run Step 7 and select a model in Step 4.", cex = 1)
+        text(0.5, 0.5, "Run Step 11 and select a model in Step 7.", cex = 1)
         return(invisible(NULL))
       }
 
@@ -8627,8 +8630,8 @@ function(input, output, session) {
     }
   })
 
-  # Step 8: Ancestral Ranges Visualization (mirrors Step 4 outputs)
-  # Sync model selection between Step 4 and Step 8
+  # Step 12: Ancestral Ranges Visualization (mirrors Step 7 outputs)
+  # Sync model selection between Step 7 and Step 12
   observe({
     shiny::updateSelectInput(session, "bgb_visual_model_ancestral", selected = input$bgb_visual_model)
   })
@@ -8711,7 +8714,7 @@ function(input, output, session) {
 
   output$ancestral_ranges_status_step8 <- renderText({
     if (!nzchar(input$bgb_visual_model_ancestral %||% "")) {
-      return("Run BioGeoBEARS in Step 7 and select a model to visualize ancestral ranges.")
+      return("Run BioGeoBEARS in Step 11 and select a model to visualize ancestral ranges.")
     }
     res <- bgb_model_results_table()
     warn <- ""
@@ -8730,7 +8733,7 @@ function(input, output, session) {
 
   output$range_uncertainty_status_step8 <- renderText({
     if (!nzchar(input$bgb_visual_model_ancestral %||% "")) {
-      return("Run BioGeoBEARS in Step 7 and select a model to visualize uncertainty pies.")
+      return("Run BioGeoBEARS in Step 11 and select a model to visualize uncertainty pies.")
     }
     err <- bgb_pie_error_text()
     if (!is.null(err) && nzchar(err)) {
@@ -8784,5 +8787,395 @@ function(input, output, session) {
     }
   )
 
-}
 
+  # ===== OCCURRENCE STATISTICS TAB (STEP 3) =====
+  # Read-only summaries of the occurrence dataset: sampling effort per species,
+  # the species with the most records and the raw points on a simple map.
+  # Nothing here modifies the objects used by the following steps.
+
+  # Dataset summarized by this tab: the raw data loaded in Step 1 or the
+  # current (possibly filtered) dataset.
+  occ_stats_data <- reactive({
+    use_raw <- identical(input$occ_stats_source %||% "current", "raw")
+    raw_data <- data_store$occurrence_raw
+    current_data <- data_store$occurrence
+
+    if (use_raw) {
+      if (is.null(raw_data)) return(current_data)
+      return(raw_data)
+    }
+    if (is.null(current_data)) return(raw_data)
+    current_data
+  })
+
+  # Occurrence records with a species name and numeric coordinates
+  occ_stats_valid <- reactive({
+    occ <- occ_stats_data()
+    if (is.null(occ) || nrow(occ) == 0) return(NULL)
+    occ <- as.data.frame(occ)
+    if (!all(c("spp", "long", "lat") %in% names(occ))) return(NULL)
+    occ$spp <- as.character(occ$spp)
+    occ$long <- suppressWarnings(as.numeric(occ$long))
+    occ$lat <- suppressWarnings(as.numeric(occ$lat))
+    occ <- occ[!is.na(occ$spp) & nzchar(occ$spp), , drop = FALSE]
+    if (nrow(occ) == 0) return(NULL)
+    occ
+  })
+
+  # Number of records per species, sorted from the most to the least recorded
+  occ_stats_counts <- reactive({
+    occ <- occ_stats_valid()
+    if (is.null(occ)) return(NULL)
+    counts <- as.data.frame(table(occ$spp), stringsAsFactors = FALSE)
+    names(counts) <- c("spp", "n_records")
+    counts$n_records <- as.integer(counts$n_records)
+    counts <- counts[order(-counts$n_records, counts$spp), , drop = FALSE]
+    rownames(counts) <- NULL
+    counts
+  })
+
+  # Records with usable coordinates for the map
+  occ_stats_geo <- reactive({
+    occ <- occ_stats_valid()
+    if (is.null(occ)) return(NULL)
+    occ <- occ[is.finite(occ$long) & is.finite(occ$lat), , drop = FALSE]
+    occ <- occ[occ$long >= -180 & occ$long <= 180 & occ$lat >= -90 & occ$lat <= 90, , drop = FALSE]
+    if (nrow(occ) == 0) return(NULL)
+    occ
+  })
+
+  # Colour palette that stays readable from a handful of species up to dozens
+  occ_stats_palette <- function(n_species) {
+    if (n_species <= 0) return(character(0))
+    if (n_species <= 8) return(grDevices::hcl.colors(n_species, "Dark 3"))
+    grDevices::hcl.colors(n_species, "Set 2")
+  }
+
+  output$occ_stats_status <- renderUI({
+    occ <- occ_stats_valid()
+    if (is.null(occ)) {
+      return(div(
+        class = "upload-status-info",
+        "No occurrence data available yet. Load a CSV/TXT file in Step 1 (Data Input) to see the statistics."
+      ))
+    }
+    n_records <- nrow(occ)
+    n_species <- length(unique(occ$spp))
+    n_no_coords <- sum(!is.finite(occ$long) | !is.finite(occ$lat))
+    source_label <- if (identical(input$occ_stats_source %||% "current", "raw")) {
+      "raw data (as loaded in Step 1)"
+    } else {
+      "current dataset"
+    }
+    div(
+      class = "upload-status-info",
+      HTML(paste0(
+        "<strong>Summarizing: ", source_label, "</strong><br/>",
+        "Records: ", format(n_records, big.mark = ","),
+        " | Species: ", format(n_species, big.mark = ","),
+        if (n_no_coords > 0) {
+          paste0(" | Records without valid coordinates: ", n_no_coords, " (excluded from the map)")
+        } else {
+          ""
+        }
+      ))
+    )
+  })
+
+  output$occ_stats_value_boxes <- renderUI({
+    counts <- occ_stats_counts()
+    if (is.null(counts) || nrow(counts) == 0) return(NULL)
+    records <- counts$n_records
+
+    stat_box <- function(label, value, background, footer = NULL) {
+      div(
+        style = paste0(
+          "background-color: ", background, "; color: #ffffff; padding: 15px; ",
+          "border-radius: 6px; text-align: center; margin-bottom: 12px;"
+        ),
+        div(style = "font-size: 13px; opacity: 0.9;", label),
+        div(style = "font-size: 26px; font-weight: bold;", value),
+        if (!is.null(footer)) div(style = "font-size: 11px; opacity: 0.85;", footer)
+      )
+    }
+
+    fluidRow(
+      column(3, stat_box("Species", format(nrow(counts), big.mark = ","), "#2c5aa0")),
+      column(3, stat_box("Occurrence records", format(sum(records), big.mark = ","), "#28a745")),
+      column(
+        3,
+        stat_box(
+          "Mean records per species",
+          sprintf("%.2f", mean(records)),
+          "#f0ad4e",
+          sprintf("median: %.1f", stats::median(records))
+        )
+      ),
+      column(
+        3,
+        stat_box(
+          "Min / Max records per species",
+          paste0(min(records), " / ", max(records)),
+          "#d9534f",
+          if (length(records) > 1) sprintf("sd: %.2f", stats::sd(records)) else "single species"
+        )
+      )
+    )
+  })
+
+  output$occ_stats_bar_plot <- plotly::renderPlotly({
+    counts <- occ_stats_counts()
+    if (is.null(counts) || nrow(counts) == 0) {
+      return(plotly::plotly_empty(type = "scatter", mode = "markers") %>%
+               plotly::layout(title = "No occurrence data loaded"))
+    }
+
+    top_n <- suppressWarnings(as.integer(input$occ_stats_top_n %||% 20))
+    if (!is.finite(top_n) || top_n < 1) top_n <- 20
+    shown <- utils::head(counts, top_n)
+    if (isTRUE(input$occ_stats_order_asc)) shown <- shown[order(shown$n_records), , drop = FALSE]
+    shown$spp <- factor(shown$spp, levels = shown$spp)
+
+    plotly::plot_ly(
+      shown,
+      x = ~n_records,
+      y = ~spp,
+      type = "bar",
+      orientation = "h",
+      marker = list(color = "#2c5aa0"),
+      text = ~n_records,
+      textposition = if (isTRUE(input$occ_stats_label_bars)) "outside" else "none",
+      hovertemplate = "%{y}<br>%{x} records<extra></extra>"
+    ) %>%
+      plotly::layout(
+        title = paste0("Top ", nrow(shown), " species by number of records (of ", nrow(counts), " species)"),
+        xaxis = list(title = "Number of records"),
+        yaxis = list(title = "", automargin = TRUE),
+        margin = list(l = 10)
+      )
+  })
+
+  output$occ_stats_hist_plot <- renderPlot({
+    counts <- occ_stats_counts()
+    if (is.null(counts) || nrow(counts) == 0) {
+      graphics::plot.new()
+      graphics::text(0.5, 0.5, "No occurrence data loaded")
+      return(invisible(NULL))
+    }
+
+    binwidth <- suppressWarnings(as.numeric(input$occ_stats_binwidth %||% 1))
+    if (!is.finite(binwidth) || binwidth <= 0) binwidth <- 1
+
+    hist_data <- data.frame(n_records = counts$n_records)
+    p <- ggplot2::ggplot(hist_data, ggplot2::aes(x = n_records)) +
+      ggplot2::geom_histogram(binwidth = binwidth, boundary = 0, fill = "#2c5aa0", colour = "white") +
+      ggplot2::labs(
+        title = "Distribution of records per species",
+        subtitle = paste0(nrow(counts), " species; bin width = ", binwidth, " record(s)"),
+        x = "Records per species",
+        y = "Number of species"
+      ) +
+      ggplot2::theme_minimal(base_size = 13)
+
+    if (isTRUE(input$occ_stats_log_x)) {
+      p <- p + ggplot2::scale_x_log10()
+    }
+    print(p)
+  })
+
+  output$occ_stats_hist_summary <- renderPrint({
+    counts <- occ_stats_counts()
+    if (is.null(counts) || nrow(counts) == 0) {
+      cat("Load occurrence data in Step 1 to see the distribution.\n")
+      return(invisible(NULL))
+    }
+
+    records <- counts$n_records
+    cat("Records per species\n")
+    cat("  species:", length(records), "\n")
+    cat("  mean:", round(mean(records), 2), "| median:", stats::median(records), "\n")
+    cat("  sd:", round(stats::sd(records), 2), "| min:", min(records), "| max:", max(records), "\n")
+    cat("  quartiles (25/50/75%):",
+        paste(stats::quantile(records, c(0.25, 0.5, 0.75), names = FALSE), collapse = " / "), "\n")
+    cat("  species by number of records:\n")
+    for (k in seq_len(min(5, max(records)))) {
+      cat(sprintf("    %d record(s): %d species\n", k, sum(records == k)))
+    }
+  })
+
+  output$occ_stats_table <- DT::renderDataTable({
+    counts <- occ_stats_counts()
+    if (is.null(counts) || nrow(counts) == 0) {
+      return(DT::datatable(data.frame(Message = "No occurrence data loaded"), rownames = FALSE))
+    }
+
+    table_out <- counts
+    table_out$percent <- round(100 * table_out$n_records / sum(table_out$n_records), 2)
+    table_out$cumulative_percent <- round(cumsum(table_out$percent), 2)
+    names(table_out) <- c("Species", "Records", "Percent", "Cumulative percent")
+
+    DT::datatable(
+      table_out,
+      rownames = FALSE,
+      options = list(
+        pageLength = 15,
+        lengthMenu = c(10, 15, 25, 50),
+        order = list(list(1, "desc"))
+      )
+    )
+  })
+
+  output$download_occ_stats_table <- downloadHandler(
+    filename = function() {
+      paste0("occ_stats_records_per_species_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv")
+    },
+    content = function(file) {
+      counts <- occ_stats_counts()
+      if (is.null(counts) || nrow(counts) == 0) {
+        writeLines("No occurrence data available.", con = file)
+        return(invisible(NULL))
+      }
+      table_out <- counts
+      table_out$percent <- round(100 * table_out$n_records / sum(table_out$n_records), 2)
+      utils::write.csv(table_out, file, row.names = FALSE)
+    }
+  )
+
+  # Keep the species selector of the map in sync with the loaded dataset
+  observeEvent(occ_stats_counts(), {
+    counts <- occ_stats_counts()
+    species_choices <- if (is.null(counts)) character(0) else counts$spp
+    current_selection <- intersect(isolate(input$occ_stats_map_species), species_choices)
+    if (length(current_selection) == 0) current_selection <- species_choices
+    updateSelectizeInput(
+      session,
+      "occ_stats_map_species",
+      choices = species_choices,
+      selected = current_selection,
+      server = TRUE
+    )
+  }, ignoreNULL = FALSE)
+
+  output$occ_stats_map_plot <- renderPlot({
+    geo <- occ_stats_geo()
+    if (is.null(geo) || nrow(geo) == 0) {
+      graphics::plot.new()
+      graphics::text(0.5, 0.5, "No occurrence data with valid coordinates")
+      return(invisible(NULL))
+    }
+
+    selected_species <- input$occ_stats_map_species
+    if (!is.null(selected_species) && length(selected_species) > 0) {
+      geo <- geo[geo$spp %in% selected_species, , drop = FALSE]
+    }
+    if (nrow(geo) == 0) {
+      graphics::plot.new()
+      graphics::text(0.5, 0.5, "No species selected")
+      return(invisible(NULL))
+    }
+
+    species_levels <- sort(unique(geo$spp))
+    palette <- occ_stats_palette(length(species_levels))
+    point_colors <- palette[match(geo$spp, species_levels)]
+
+    span <- max(diff(range(geo$long)), diff(range(geo$lat)))
+    if (!is.finite(span) || span <= 0) span <- 1
+    pad <- span * 0.08
+    xlim <- range(geo$long) + c(-pad, pad)
+    ylim <- range(geo$lat) + c(-pad, pad)
+    xlim[1] <- max(-180, xlim[1])
+    xlim[2] <- min(180, xlim[2])
+    ylim[1] <- max(-90, ylim[1])
+    ylim[2] <- min(90, ylim[2])
+
+    point_cex <- suppressWarnings(as.numeric(input$occ_stats_map_cex %||% 0.9))
+    if (!is.finite(point_cex) || point_cex <= 0) point_cex <- 0.9
+
+    graphics::par(mar = c(4, 4, 3, 1))
+    graphics::plot(
+      NA,
+      xlim = xlim,
+      ylim = ylim,
+      asp = 1,
+      xlab = "Longitude",
+      ylab = "Latitude",
+      main = paste0(
+        "Raw occurrence points (", format(nrow(geo), big.mark = ","), " records, ",
+        length(species_levels), " species)"
+      ),
+      las = 1
+    )
+    graphics::grid(col = "grey90", lty = 1)
+
+    if (isTRUE(input$occ_stats_map_coast) && requireNamespace("maps", quietly = TRUE)) {
+      tryCatch(
+        maps::map("world", add = TRUE, xlim = xlim, ylim = ylim, col = "grey75", fill = FALSE, lwd = 0.6),
+        error = function(e) NULL
+      )
+    }
+
+    if (isTRUE(input$occ_stats_map_outline) && !is.null(data_store$study_area_shapefile)) {
+      study_area <- tryCatch(
+        normalize_to_wgs84_sf(data_store$study_area_shapefile),
+        error = function(e) NULL
+      )
+      if (!is.null(study_area)) {
+        tryCatch(
+          graphics::plot(sf::st_geometry(study_area), add = TRUE, border = "#2c5aa0", lwd = 1.6),
+          error = function(e) NULL
+        )
+      }
+    }
+
+    graphics::points(
+      geo$long,
+      geo$lat,
+      pch = 19,
+      cex = point_cex,
+      col = grDevices::adjustcolor(point_colors, alpha.f = 0.8)
+    )
+
+    if (isTRUE(input$occ_stats_map_legend) && length(species_levels) <= 25) {
+      graphics::legend(
+        "bottomleft",
+        legend = species_levels,
+        col = palette,
+        pch = 19,
+        cex = 0.7,
+        bty = "o",
+        bg = grDevices::adjustcolor("white", alpha.f = 0.85),
+        box.col = "grey80",
+        ncol = if (length(species_levels) > 12) 2 else 1,
+        inset = 0.01
+      )
+    }
+
+    invisible(NULL)
+  })
+
+  output$occ_stats_map_info <- renderUI({
+    geo <- occ_stats_geo()
+    if (is.null(geo)) {
+      return(div(class = "upload-status-info", "No occurrence data with valid coordinates available."))
+    }
+
+    selected_species <- input$occ_stats_map_species
+    shown <- geo
+    if (!is.null(selected_species) && length(selected_species) > 0) {
+      shown <- geo[geo$spp %in% selected_species, , drop = FALSE]
+    }
+    if (nrow(shown) == 0) {
+      return(div(class = "upload-status-info", "No species selected for the map."))
+    }
+
+    div(
+      class = "upload-status-info",
+      HTML(paste0(
+        "<strong>Map summary:</strong> ", format(nrow(shown), big.mark = ","), " of ",
+        format(nrow(geo), big.mark = ","), " records displayed | species: ", length(unique(shown$spp)),
+        " | longitude ", sprintf("%.2f", min(shown$long)), " to ", sprintf("%.2f", max(shown$long)),
+        " | latitude ", sprintf("%.2f", min(shown$lat)), " to ", sprintf("%.2f", max(shown$lat))
+      ))
+    )
+  })
+}

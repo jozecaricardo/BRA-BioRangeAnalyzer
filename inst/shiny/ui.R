@@ -130,6 +130,7 @@ shinyUI(
         tags$ol(
           tags$li("Go to 'Data Input' and upload your occurrence data (CSV/TXT) and phylogenetic tree"),
           tags$li("Go to 'Tree Validation' to check your tree properties"),
+          tags$li("Go to 'Occurrence Statistics' to review sampling effort per species and the raw points on a map"),
           tags$li("Go to 'Range Extrapolation' to create species range maps"),
           tags$li("Go to 'Visualizations' to view your results"),
           tags$li("Go to 'Export Files' to download your results"),
@@ -286,7 +287,124 @@ shinyUI(
       )
     ),
     
-    # Tab 4: Data Preprocessing
+    # Tab 4: Occurrence Statistics (Step 3)
+    tabPanel(
+      "Occurrence Statistics",
+      icon = icon("chart-bar"),
+      div(
+        class = "container-fluid",
+        style = "padding: 20px;",
+        div(
+          class = "step-title",
+          "Step 3: Occurrence Statistics"
+        ),
+        div(
+          class = "guidance-text",
+          p("Describe the occurrence dataset before any filtering or extrapolation: sampling effort per species, the species with the most records, and the raw points on a map."),
+          p("This step is read-only: it does not change the data used in the following steps.", style = "font-size: 12px; color: #666;")
+        ),
+        div(
+          class = "row",
+          div(
+            class = "col-md-4",
+            radioButtons(
+              "occ_stats_source",
+              "Data to summarize:",
+              choices = list(
+                "Current dataset (after the Step 4 filters)" = "current",
+                "Raw data (as loaded in Step 1)" = "raw"
+              ),
+              selected = "current"
+            )
+          ),
+          div(
+            class = "col-md-8",
+            htmlOutput("occ_stats_status")
+          )
+        ),
+        div(
+          class = "row",
+          div(
+            class = "col-md-12",
+            uiOutput("occ_stats_value_boxes")
+          )
+        ),
+        br(),
+        tabsetPanel(
+          id = "occ_stats_tabs",
+          tabPanel(
+            "Records per Species",
+            br(),
+            fluidRow(
+              column(
+                4,
+                sliderInput("occ_stats_top_n", "Species shown (top N):", min = 5, max = 60, value = 20, step = 5)
+              ),
+              column(
+                4,
+                checkboxInput("occ_stats_order_asc", "Sort ascending", value = FALSE)
+              ),
+              column(
+                4,
+                checkboxInput("occ_stats_label_bars", "Show counts on bars", value = TRUE)
+              )
+            ),
+            plotly::plotlyOutput("occ_stats_bar_plot", height = "560px"),
+            br(),
+            h4("Records per species (full table)"),
+            DT::dataTableOutput("occ_stats_table"),
+            br(),
+            downloadButton("download_occ_stats_table", "Download table (.csv)", class = "btn btn-success btn-sm")
+          ),
+          tabPanel(
+            "Frequency Distribution",
+            br(),
+            fluidRow(
+              column(
+                4,
+                numericInput("occ_stats_binwidth", "Histogram bin width (records):", value = 1, min = 1, step = 1)
+              ),
+              column(
+                4,
+                checkboxInput("occ_stats_log_x", "Log scale on x-axis", value = FALSE)
+              ),
+              column(
+                4,
+                p("Distribution of the number of records per species (all species, not only the top N).", style = "font-size: 12px; color: #666; margin-top: 30px;")
+              )
+            ),
+            plotOutput("occ_stats_hist_plot", height = "520px"),
+            br(),
+            verbatimTextOutput("occ_stats_hist_summary")
+          ),
+          tabPanel(
+            "Raw Points Map",
+            br(),
+            fluidRow(
+              column(
+                4,
+                selectizeInput("occ_stats_map_species", "Species to display:", choices = NULL, multiple = TRUE, width = "100%")
+              ),
+              column(
+                4,
+                sliderInput("occ_stats_map_cex", "Point size:", min = 0.2, max = 3, value = 0.9, step = 0.1),
+                checkboxInput("occ_stats_map_coast", "Draw world coastlines", value = TRUE)
+              ),
+              column(
+                4,
+                checkboxInput("occ_stats_map_outline", "Draw study area outline (from Step 1)", value = TRUE),
+                checkboxInput("occ_stats_map_legend", "Show species legend (up to 25 species)", value = FALSE)
+              )
+            ),
+            plotOutput("occ_stats_map_plot", height = "620px"),
+            br(),
+            htmlOutput("occ_stats_map_info")
+          )
+        )
+      )
+    ),
+    
+    # Tab 5: Data Preprocessing
     tabPanel(
       "Data Preprocessing",
       icon = icon("filter"),
@@ -295,7 +413,7 @@ shinyUI(
         style = "padding: 20px;",
         div(
           class = "step-title",
-          "Step 3: Data Preprocessing"
+          "Step 4: Data Preprocessing"
         ),
         div(
           class = "guidance-text",
@@ -404,12 +522,12 @@ shinyUI(
         style = "padding: 20px;",
         div(
           class = "step-title",
-          "Step 3b: Processed Tree"
+          "Step 4b: Processed Tree"
         ),
         div(
           class = "guidance-text",
           p("View the phylogenetic tree after data preprocessing (taxa removal, harmonization)."),
-          p("This tree is only available after tree harmonization in Step 3 (Data Preprocessing), which aligns the taxa in your occurrence data with the taxa in your phylogenetic tree.", style = "font-weight: bold; color: #2c5aa0;")
+          p("This tree is only available after tree harmonization in Step 4 (Data Preprocessing), which aligns the taxa in your occurrence data with the taxa in your phylogenetic tree.", style = "font-weight: bold; color: #2c5aa0;")
         ),
         br(),
         h4("Search Taxon in Processed Tree"),
@@ -440,7 +558,7 @@ shinyUI(
         style = "padding: 20px;",
         div(
           class = "step-title",
-          "Step 3: Range Extrapolation"
+          "Step 5: Range Extrapolation"
         ),
         div(
           class = "guidance-text",
@@ -451,7 +569,7 @@ shinyUI(
         div(
           style = "background-color: #e7f3ff; padding: 15px; border-radius: 4px; margin-bottom: 20px; border-left: 4px solid #2196F3;",
           h5("\U0001F4CC Important: Which methods work with PAE-PCE?"),
-          p("PAE-PCE analysis (optional Step 5) requires a presence-absence matrix built from regular grid cells. Here's what works:", style = "font-weight: bold; margin-bottom: 10px;"),
+          p("PAE-PCE analysis (optional Step 6) requires a presence-absence matrix built from regular grid cells. Here's what works:", style = "font-weight: bold; margin-bottom: 10px;"),
           div(
             style = "margin-left: 15px; font-size: 13px;",
             p("\u2705 ", strong("Occurrence points for PAE-PCE and NDM"), " with ", tags$em("Regular grid only"), " workflow:"),
@@ -595,7 +713,7 @@ shinyUI(
             ),
             conditionalPanel(
               condition = "input.extrap_method == 'occurrence_only'",
-              p("If you only want to visualize occurrence points in Step 4, use the button below (no extrapolation, no matrix rebuild).", style = "font-size: 12px; color: #666;"),
+              p("If you only want to visualize occurrence points in Step 7, use the button below (no extrapolation, no matrix rebuild).", style = "font-size: 12px; color: #666;"),
               actionButton("plot_points_only", "Plot Points Only (No Extrapolation)", class = "btn btn-info"),
               tags$span(" ")
             ),
@@ -653,20 +771,20 @@ shinyUI(
                 selected = "mst",
                 width = "100%"
               ),
-              p("Note: Only methods that have been run in Step 3 will be available.", style = "font-size: 11px; color: #666;")
+              p("Note: Only methods that have been run in Step 5 will be available.", style = "font-size: 11px; color: #666;")
             ),
             
             # Grid resolution info for occurrence_only
             div(style = "background-color: #d4edda; padding: 10px; border-radius: 4px; margin-bottom: 15px; border-left: 4px solid #28a745;",
               conditionalPanel(
                 condition = "input.pae_method_choice == 'occurrence_only'",
-                h5("\u2713 Grid Resolution (from Step 3)"),
-                p("The grid resolution from your Step 3 extrapolation will be used automatically. No additional input needed.", style = "font-size: 12px; color: #155724;")
+                h5("\u2713 Grid Resolution (from Step 5)"),
+                p("The grid resolution from your Step 5 extrapolation will be used automatically. No additional input needed.", style = "font-size: 12px; color: #155724;")
               ),
               conditionalPanel(
                 condition = "input.pae_method_choice == 'occurrence_irregular'",
-                h5("\u2713 Irregular Polygons + Grid (from Step 3)"),
-                p("The irregular polygon assignment and grid resolution from your Step 3 extrapolation will be used automatically.", style = "font-size: 12px; color: #155724;")
+                h5("\u2713 Irregular Polygons + Grid (from Step 5)"),
+                p("The irregular polygon assignment and grid resolution from your Step 5 extrapolation will be used automatically.", style = "font-size: 12px; color: #155724;")
               )
             ),
             
@@ -695,7 +813,7 @@ shinyUI(
               checkboxInput("pae_grid_view", "View grid on map", value = TRUE),
               checkboxInput("pae_label_grid", "Show grid numbers", value = TRUE),
               checkboxInput("pae_sobrepo", "Superimpose on existing MSTs", value = FALSE),
-              p("PAE-PCE uses the MST presence-absence matrix (pres_abs.txt), with the same study-area shapefile and grid resolution from Step 3.", style = "font-size: 12px; color: #666;"),
+              p("PAE-PCE uses the MST presence-absence matrix (pres_abs.txt), with the same study-area shapefile and grid resolution from Step 5.", style = "font-size: 12px; color: #666;"),
             
             h5("Zoom / Extent (Optional)"),
             p("Leave empty to use full extent", style = "font-size: 12px; color: #666;"),
@@ -750,7 +868,7 @@ shinyUI(
         style = "padding: 20px;",
         div(
           class = "step-title",
-          "Step 4: Visualizations"
+          "Step 7: Visualizations"
         ),
         div(
           class = "guidance-text",
@@ -789,7 +907,7 @@ shinyUI(
             tabPanel(
               "Irregular Polygon Richness",
               br(),
-              p("How to use this panel: In Step 1, load your study area shapefile. In Step 3, select Buffer/Convex Hull/MST or 'Occurrence points for PAE-PCE and NDM analyses', enable 'Compute richness by irregular polygons', choose the subdivision ID column from your shapefile, then click Run Extrapolation."),
+              p("How to use this panel: In Step 1, load your study area shapefile. In Step 5, select Buffer/Convex Hull/MST or 'Occurrence points for PAE-PCE and NDM analyses', enable 'Compute richness by irregular polygons', choose the subdivision ID column from your shapefile, then click Run Extrapolation."),
               leaflet::leafletOutput("irregular_bins_map", height = "500px"),
               br(),
               fluidRow(
@@ -813,7 +931,7 @@ shinyUI(
         style = "padding: 20px;",
         div(
           class = "step-title",
-          "Step 5: Export Results"
+          "Step 8: Export Results"
         ),
         div(
           class = "guidance-text",
@@ -921,7 +1039,7 @@ shinyUI(
         style = "padding: 20px;",
         div(
           class = "step-title",
-          "Step 6: BioGeoBEARS Matrix Preparation"
+          "Step 9: BioGeoBEARS Matrix Preparation"
         ),
         div(
           class = "guidance-text",
@@ -1026,7 +1144,7 @@ shinyUI(
               )
             ),
             br(),
-            p("Ready to proceed to Step 7: BioGeoBEARS Setup", style = "font-size: 12px; color: #28a745; font-weight: bold;")
+            p("Ready to proceed to Step 10: BioGeoBEARS Setup", style = "font-size: 12px; color: #28a745; font-weight: bold;")
           )
         )
       )
@@ -1042,12 +1160,12 @@ shinyUI(
         style = "padding: 20px;",
         div(
           class = "step-title",
-          "Step 7: BioGeoBEARS Configuration"
+          "Step 10: BioGeoBEARS Configuration"
         ),
         div(
           class = "guidance-text",
           p("Configure your BioGeoBEARS analysis."),
-          p("You can use the matrix generated in this app (Step 3/5) or upload an external BioGeoBEARS .data file.", style = "font-size: 12px; color: #666;")
+          p("You can use the matrix generated in this app (Step 5/8) or upload an external BioGeoBEARS .data file.", style = "font-size: 12px; color: #666;")
         ),
 
         div(
@@ -1282,7 +1400,7 @@ shinyUI(
         style = "padding: 20px;",
         div(
           class = "step-title",
-          "Step 7: Analysis & Results"
+          "Step 11: Analysis & Results"
         ),
         div(
           class = "guidance-text",
@@ -1343,12 +1461,12 @@ shinyUI(
         style = "padding: 20px;",
         div(
           class = "step-title",
-          "Step 8: Visualizations - Ancestral Ranges"
+          "Step 12: Visualizations - Ancestral Ranges"
         ),
         div(
           class = "guidance-text",
           p("View ancestral ranges and range uncertainty from BioGeoBEARS analysis."),
-          p("After running BioGeoBEARS (Step 7), choose a fitted model below to visualize ancestral states.", style = "font-size: 12px; color: #666;")
+          p("After running BioGeoBEARS (Step 11), choose a fitted model below to visualize ancestral states.", style = "font-size: 12px; color: #666;")
         ),
         selectInput("bgb_visual_model_ancestral", "BioGeoBEARS model for visualization:", choices = c("(Run BioGeoBEARS first)" = ""), selected = ""),
         downloadButton("download_bgb_ancestral_pdf_step8", "Download ancestral ranges + uncertainty (PDF)", class = "btn btn-success btn-sm"),
