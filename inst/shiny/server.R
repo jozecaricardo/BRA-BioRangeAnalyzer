@@ -1791,21 +1791,74 @@ function(input, output, session) {
     terra::vect(sf::st_sf(id = "crop_window", geometry = sf::st_sfc(win_sfc, crs = 4326)))
   }
 
+  validated_study_subset <- function(study, extent_obj = NULL) {
+    # Returns a copy of the study area with valid geometries. Invalid polygons
+    # (common in hand-made shapefiles) make terra abort with errors such as
+    # "TopologyException: side location conflict", so they are repaired first.
+    study_sv <- if (inherits(study, "SpatVector")) study else terra::vect(study)
+    if (!is.null(extent_obj)) {
+      # Cropping to an extent only filters features, it does not touch the topology
+      study_sv <- tryCatch(terra::crop(study_sv, extent_obj), error = function(e) study_sv)
+    }
+    if (nrow(study_sv) == 0) {
+      return(study_sv)
+    }
+    valid_flags <- tryCatch(terra::is.valid(study_sv), error = function(e) rep(TRUE, nrow(study_sv)))
+    if (all(valid_flags %in% TRUE)) {
+      return(study_sv)
+    }
+    fixed <- tryCatch(terra::makeValid(study_sv), error = function(e) NULL)
+    if (!is.null(fixed) && nrow(fixed) > 0) {
+      return(fixed)
+    }
+    old_s2 <- sf::sf_use_s2()
+    on.exit(sf::sf_use_s2(old_s2), add = TRUE)
+    sf::sf_use_s2(FALSE)
+    fixed_sf <- tryCatch(sf::st_make_valid(sf::st_as_sf(study_sv)), error = function(e) NULL)
+    if (!is.null(fixed_sf) && nrow(fixed_sf) > 0) {
+      return(terra::vect(fixed_sf))
+    }
+    study_sv
+  }
+
   crop_study_area_features <- function(study, window_sv) {
     study_sv <- if (inherits(study, "SpatVector")) study else terra::vect(study)
-    cropped <- terra::crop(study_sv, window_sv)
-    if (nrow(cropped) == 0) {
-      return(cropped)
+    # 1) Fast, topology-free subset: cropping to an extent only filters features.
+    #    Clipping with terra::crop(study, window_polygon) aborts R on invalid
+    #    geometries, so the subset is clipped with sf instead (step 2).
+    subset_sv <- tryCatch(terra::crop(study_sv, terra::ext(window_sv)), error = function(e) study_sv)
+    if (nrow(subset_sv) == 0) {
+      return(subset_sv)
     }
-    clipped <- tryCatch(
-      suppressWarnings(terra::intersect(cropped, window_sv)),
-      error = function(e) cropped
+    old_s2 <- sf::sf_use_s2()
+    on.exit(sf::sf_use_s2(old_s2), add = TRUE)
+    sf::sf_use_s2(FALSE)
+    subset_sf <- tryCatch(sf::st_as_sf(subset_sv), error = function(e) NULL)
+    window_sf <- tryCatch(sf::st_as_sf(window_sv), error = function(e) NULL)
+    if (is.null(subset_sf) || is.null(window_sf)) {
+      return(subset_sv)
+    }
+    # 2) Repair invalid geometries before clipping (sf errors are catchable)
+    subset_sf <- tryCatch(sf::st_make_valid(subset_sf), error = function(e) subset_sf)
+    clipped_sf <- tryCatch(
+      suppressWarnings(sf::st_intersection(subset_sf, window_sf)),
+      error = function(e) NULL
     )
-    if (nrow(clipped) == 0) {
-      return(cropped)
+    if (is.null(clipped_sf) || nrow(clipped_sf) == 0) {
+      return(subset_sv)
     }
-    empty_geom <- tryCatch(terra::is.empty(clipped), error = function(e) rep(FALSE, nrow(clipped)))
-    clipped[!empty_geom, ]
+    empty_geom <- tryCatch(sf::st_is_empty(clipped_sf), error = function(e) rep(FALSE, nrow(clipped_sf)))
+    clipped_sf <- clipped_sf[!empty_geom, , drop = FALSE]
+    geom_types <- as.character(sf::st_geometry_type(clipped_sf, by_geometry = TRUE))
+    clipped_sf <- clipped_sf[geom_types %in% c("POLYGON", "MULTIPOLYGON", "GEOMETRYCOLLECTION"), , drop = FALSE]
+    if (nrow(clipped_sf) == 0) {
+      return(subset_sv)
+    }
+    clipped_sf <- tryCatch(
+      suppressWarnings(sf::st_collection_extract(clipped_sf, "POLYGON", warn = FALSE)),
+      error = function(e) clipped_sf
+    )
+    terra::vect(clipped_sf)
   }
 
   crop_preview <- reactive({
@@ -1990,7 +2043,18 @@ function(input, output, session) {
       n_before <- nrow(data_store$occurrence)
       
       # Filter points inside shapefile
-      points_inside <- terra::intersect(occ_spatial, data_store$study_area_shapefile)
+      points_inside <- tryCatch(
+        terra::intersect(occ_spatial, data_store$study_area_shapefile),
+        error = function(e) {
+          # Invalid polygons can break terra's topology operations; retry on a
+          # repaired copy of the study area limited to the points' extent.
+          study_valid <- validated_study_subset(
+            data_store$study_area_shapefile,
+            extent_obj = terra::ext(occ_spatial)
+          )
+          terra::intersect(occ_spatial, study_valid)
+        }
+      )
       
       # Convert back to data frame
       if (nrow(points_inside) > 0) {
