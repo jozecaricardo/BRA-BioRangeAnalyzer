@@ -125,7 +125,9 @@ if (!requireNamespace("BioGeoBEARS", quietly = TRUE)) {
 }
 
 # Set options
-options(shiny.maxRequestSize = 100 * 1024^2)  # 100 MB max file size
+# 1 GB max upload size: large ecoregion/basin shapefiles (e.g. Ecoregions2017,
+# ~230 MB) easily exceed both the 5 MB Shiny default and the previous 100 MB cap.
+options(shiny.maxRequestSize = 1024 * 1024^2)
 options(stringsAsFactors = FALSE)
 
 # Define color palette

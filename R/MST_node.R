@@ -1,4 +1,4 @@
-﻿#' MST_node
+#' MST_node
 #'
 #' Estimates the minimum spanning tree (MST) for a given taxon, taxa of a given node or nodes,
 #' both internal and terminal. It also estimates the MST of a given species regardless of its presence
@@ -143,11 +143,20 @@ MST_node <- function(coordin, tree = NULL, shape_file, resol, seeres = FALSE, so
                      ymin = NULL, ymax = NULL){
 
   print('1) loading functions...')
-  library(geiger); library(devtools)
-  library(phytools)
-  library(letsR); library(fossil)  # Package maptools was removed from the CRAN repository.
-  library(viridis); library(mapdata); library(vegan); library(spdep)
-  library(dismo); library(spatstat); library(terra)
+  # Packages actually required by the MST routines. 'geiger' and 'devtools'
+  # were loaded here but are not used, so they are no longer required.
+  suppressPackageStartupMessages({
+    library(phytools)
+    library(letsR); library(fossil)  # Package maptools was removed from the CRAN repository.
+    library(viridis); library(vegan); library(spdep)
+    library(dismo); library(terra)
+  })
+  # Optional packages: only loaded when installed (map outlines / point patterns).
+  for (optional_pkg in c("mapdata", "spatstat")) {
+    if (requireNamespace(optional_pkg, quietly = TRUE)) {
+      suppressPackageStartupMessages(library(optional_pkg, character.only = TRUE))
+    }
+  }
 
   validate_mst_matrix <- function(mst_obj, labels, context_label = "selected subset") {
     if (is.null(dim(mst_obj)) || length(dim(mst_obj)) != 2 || any(dim(mst_obj) < 2)) {
@@ -240,9 +249,11 @@ MST_node <- function(coordin, tree = NULL, shape_file, resol, seeres = FALSE, so
     }
 
     print('...checking names from dataset and names in the species tree.')
-    if(name.check(tree, coordin)[1] != 'OK'){
-      chk <- name.check(tree, coordin)
-      tree <- drop.tip(tree, chk$tree_not_data)
+    # Base-R equivalent of geiger::name.check(): drop tree tips that are
+    # absent from the coordinates instead of requiring the geiger package.
+    tips_without_data <- setdiff(tree$tip.label, rownames(coordin))
+    if (length(tips_without_data) > 0) {
+      tree <- ape::drop.tip(tree, tips_without_data)
     }
   }
 
@@ -1538,4 +1549,3 @@ MST_node <- function(coordin, tree = NULL, shape_file, resol, seeres = FALSE, so
     }
   }
 }
-

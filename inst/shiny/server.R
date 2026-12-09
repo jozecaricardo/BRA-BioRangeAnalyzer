@@ -83,6 +83,9 @@ function(input, output, session) {
     last_extrap_started_at = NULL,
     last_extrap_taxa = character(0),
     occurrence_raw = NULL,
+    study_area_shapefile_original = NULL,
+    study_area_shapefile_cropped = NULL,
+    study_area_crop_info = NULL,
     analysis_occurrence = NULL,
     analysis_tree = NULL
   )
@@ -1741,6 +1744,206 @@ function(input, output, session) {
   })
   
   # ===== DATA PREPROCESSING TAB =====
+  # ===== CROP STUDY AREA TO OCCURRENCE EXTENT =====
+  # Keeps only the study-area features that intersect the occurrence points,
+  # clipped to a window around them. The margin is user-defined because
+  # extrapolation methods (buffer, convex hull, MST) expand ranges beyond the
+  # records, so the cropped layer must cover that expansion.
+  crop_points_table <- reactive({
+    source_choice <- input$crop_points_source %||% "current"
+    pts <- if (identical(source_choice, "raw")) data_store$occurrence_raw else data_store$occurrence
+    if (is.null(pts) || nrow(pts) == 0) {
+      return(NULL)
+    }
+    if (!all(c("long", "lat") %in% names(pts))) {
+      return(NULL)
+    }
+    pts <- pts[is.finite(pts$long) & is.finite(pts$lat), c("long", "lat"), drop = FALSE]
+    if (nrow(pts) == 0) {
+      return(NULL)
+    }
+    pts
+  })
+
+  build_crop_window_sv <- function(points_df, method = "bbox", margin = 2) {
+    margin <- suppressWarnings(as.numeric(margin))
+    if (!is.finite(margin) || margin < 0) {
+      margin <- 0
+    }
+    pts_sf <- sf::st_as_sf(points_df, coords = c("long", "lat"), crs = 4326)
+    old_s2 <- sf::sf_use_s2()
+    on.exit(sf::sf_use_s2(old_s2), add = TRUE)
+    sf::sf_use_s2(FALSE)
+    if (identical(method, "hull")) {
+      # Planar operations: the margin is measured in decimal degrees
+      win_sfc <- suppressWarnings(sf::st_convex_hull(sf::st_union(pts_sf)))
+      if (margin > 0) {
+        win_sfc <- suppressWarnings(sf::st_buffer(win_sfc, dist = margin))
+      }
+    } else {
+      bb <- sf::st_bbox(pts_sf)
+      bb["xmin"] <- max(bb["xmin"] - margin, -180)
+      bb["xmax"] <- min(bb["xmax"] + margin, 180)
+      bb["ymin"] <- max(bb["ymin"] - margin, -90)
+      bb["ymax"] <- min(bb["ymax"] + margin, 90)
+      win_sfc <- sf::st_as_sfc(bb, crs = 4326)
+    }
+    terra::vect(sf::st_sf(id = "crop_window", geometry = sf::st_sfc(win_sfc, crs = 4326)))
+  }
+
+  crop_study_area_features <- function(study, window_sv) {
+    study_sv <- if (inherits(study, "SpatVector")) study else terra::vect(study)
+    cropped <- terra::crop(study_sv, window_sv)
+    if (nrow(cropped) == 0) {
+      return(cropped)
+    }
+    clipped <- tryCatch(
+      suppressWarnings(terra::intersect(cropped, window_sv)),
+      error = function(e) cropped
+    )
+    if (nrow(clipped) == 0) {
+      return(cropped)
+    }
+    empty_geom <- tryCatch(terra::is.empty(clipped), error = function(e) rep(FALSE, nrow(clipped)))
+    clipped[!empty_geom, ]
+  }
+
+  crop_preview <- reactive({
+    # Always crop from the original layer so repeated crops do not degrade it
+    study <- data_store$study_area_shapefile_original %||% data_store$study_area_shapefile
+    pts <- crop_points_table()
+    if (is.null(study)) {
+      return(list(ready = FALSE, message = "Load a study area shapefile in Step 1 to use this tool."))
+    }
+    if (is.null(pts)) {
+      return(list(ready = FALSE, message = "No occurrence points available for the selected source."))
+    }
+    window_sv <- build_crop_window_sv(pts, input$crop_method %||% "bbox", input$crop_pad_degrees %||% 2)
+    cropped <- crop_study_area_features(study, window_sv)
+    list(
+      ready = TRUE,
+      study = study,
+      points = pts,
+      window = window_sv,
+      cropped = cropped,
+      n_total = nrow(study),
+      n_kept = nrow(cropped)
+    )
+  })
+
+  output$crop_summary <- renderPrint({
+    info <- crop_preview()
+    if (!isTRUE(info$ready)) {
+      cat(info$message, "\n")
+      return()
+    }
+    margin <- suppressWarnings(as.numeric(input$crop_pad_degrees %||% 2))
+    method_label <- if (identical(input$crop_method, "hull")) "convex hull of points" else "bounding box of points"
+    cat("Study area features:", info$n_total, "\n")
+    cat("Features kept after cropping:", info$n_kept, "\n")
+    cat("Features removed:", info$n_total - info$n_kept, "\n")
+    cat("Crop window:", method_label, "with", margin, "degree margin\n")
+    cat("Shapefile currently in use:",
+        if (is.null(data_store$study_area_crop_info)) "original (not cropped)" else data_store$study_area_crop_info$label,
+        "\n")
+  })
+
+  output$crop_preview_plot <- renderPlot({
+    info <- crop_preview()
+    if (!isTRUE(info$ready)) {
+      graphics::plot.new()
+      graphics::text(0.5, 0.5, info$message, col = "#666666")
+      return()
+    }
+    graphics::par(mar = c(3, 3, 2, 1))
+    terra::plot(info$study, col = "#e9edf2", border = "#b7c0cc", axes = TRUE)
+    graphics::points(info$points$long, info$points$lat, pch = 19, cex = 0.5,
+                     col = grDevices::adjustcolor("#c0392b", alpha.f = 0.7))
+    terra::plot(info$window, add = TRUE, border = "#2c5aa0", lwd = 2)
+    graphics::title(main = "Grey = study area, red = points, blue = crop window", cex.main = 0.9)
+  })
+
+  reset_layers_from_study_area <- function() {
+    # Layers and matrices derived from the previous study area are no longer valid
+    data_store$bgb_shapefile <- NULL
+    data_store$regular_grid_all_sf <- NULL
+    data_store$regular_grid_presence_sf <- NULL
+    data_store$regular_grid_presence_points_sf <- NULL
+    data_store$regular_grid_presence_extrap_sf <- NULL
+    data_store$regular_grid_res <- NULL
+    invisible(NULL)
+  }
+
+  observeEvent(input$crop_study_area, {
+    info <- crop_preview()
+    if (!isTRUE(info$ready)) {
+      output$crop_status <- renderUI(HTML(paste0("<div class='upload-status-error'>", info$message, "</div>")))
+      return()
+    }
+    if (info$n_kept == 0) {
+      output$crop_status <- renderUI(HTML(
+        "<div class='upload-status-error'>No study area feature intersects the crop window. Increase the margin or check the point coordinates.</div>"
+      ))
+      return()
+    }
+    data_store$study_area_shapefile_cropped <- info$cropped
+    data_store$study_area_shapefile <- info$cropped
+    data_store$study_area_crop_info <- list(
+      n_total = info$n_total,
+      n_kept = info$n_kept,
+      method = input$crop_method %||% "bbox",
+      margin = suppressWarnings(as.numeric(input$crop_pad_degrees %||% 2)),
+      label = paste0("cropped (", info$n_kept, " of ", info$n_total, " features)")
+    )
+    reset_layers_from_study_area()
+    output$crop_status <- renderUI(HTML(paste0(
+      "<div class='upload-status-success'>Cropped shapefile in use: ",
+      info$n_kept, " of ", info$n_total, " features kept.</div>"
+    )))
+  })
+
+  observeEvent(input$restore_study_area, {
+    if (is.null(data_store$study_area_shapefile_original)) {
+      output$crop_status <- renderUI(HTML(
+        "<div class='upload-status-error'>No original shapefile to restore. Load it again in Step 1.</div>"
+      ))
+      return()
+    }
+    data_store$study_area_shapefile <- data_store$study_area_shapefile_original
+    data_store$study_area_shapefile_cropped <- NULL
+    data_store$study_area_crop_info <- NULL
+    reset_layers_from_study_area()
+    output$crop_status <- renderUI(HTML(
+      "<div class='upload-status-info'>Original study area shapefile restored.</div>"
+    ))
+  })
+
+  output$download_cropped_shapefile <- downloadHandler(
+    filename = function() {
+      paste0("study_area_cropped_", format(Sys.time(), "%Y%m%d_%H%M"), ".zip")
+    },
+    content = function(file) {
+      info <- crop_preview()
+      if (!isTRUE(info$ready) || info$n_kept == 0) {
+        stop("No cropped shapefile available. Check the study area and the occurrence points.")
+      }
+      out_dir <- file.path(tempdir(), paste0("crop_export_", format(Sys.time(), "%s")))
+      dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+      shp_path <- file.path(out_dir, "study_area_cropped.shp")
+      terra::writeVector(info$cropped, shp_path, overwrite = TRUE)
+      parts <- list.files(out_dir, pattern = "^study_area_cropped\\.(shp|shx|dbf|prj|cpg)$", full.names = FALSE)
+      zip_path <- file.path(out_dir, "study_area_cropped.zip")
+      old_wd <- getwd()
+      on.exit(setwd(old_wd), add = TRUE)
+      setwd(out_dir)
+      invisible(capture.output(utils::zip(zipfile = zip_path, files = parts, flags = "-j")))
+      if (!file.exists(zip_path)) {
+        stop("Could not create the zip file. Check that the 'zip' command is available.")
+      }
+      file.copy(zip_path, file, overwrite = TRUE)
+    }
+  )
+
 
   output$problematic_recommendation <- renderPrint({
     method <- input$extrap_method %||% "buffer"
@@ -3230,6 +3433,10 @@ function(input, output, session) {
         # Load shapefile from multiple files
         shape <- load_shapefile_from_files(input$study_area_shapefile)
         data_store$study_area_shapefile <- shape
+        # Keep the original layer so the crop tool can be applied or undone at any time
+        data_store$study_area_shapefile_original <- shape
+        data_store$study_area_shapefile_cropped <- NULL
+        data_store$study_area_crop_info <- NULL
         
         # Extract available columns from shapefile
         shapefile_columns <- names(as.data.frame(shape))

@@ -423,6 +423,63 @@ shinyUI(
           class = "row",
           div(
             class = "col-md-12",
+            h4("Crop Study Area to Occurrence Extent"),
+            div(
+              class = "guidance-text",
+              p("Clip the study area shapefile (for example the ecoregions or basins layer) to the region where the occurrence points actually are, so that the following steps only handle the polygons that can be used."),
+              p("Keep a margin around the points: extrapolation methods (buffer, convex hull, MST) expand ranges beyond the records, so the margin must cover that expansion.", style = "color: #8a6d3b; font-weight: 600;"),
+              p("Features are clipped to the crop window, so the study area boundary follows the original polygons inside the window and a straight edge at the window border.", style = "font-size: 12px; color: #666;")
+            ),
+            fluidRow(
+              column(
+                3,
+                radioButtons(
+                  "crop_points_source",
+                  "Points to use:",
+                  choices = list(
+                    "Current dataset (after the Step 4 filters)" = "current",
+                    "Raw data (as loaded in Step 1)" = "raw"
+                  ),
+                  selected = "current"
+                )
+              ),
+              column(
+                3,
+                radioButtons(
+                  "crop_method",
+                  "Crop window:",
+                  choices = list(
+                    "Bounding box of points" = "bbox",
+                    "Convex hull of points" = "hull"
+                  ),
+                  selected = "bbox"
+                )
+              ),
+              column(
+                3,
+                numericInput("crop_pad_degrees", "Margin around points (degrees):", value = 2, min = 0, max = 20, step = 0.5)
+              ),
+              column(
+                3,
+                br(),
+                actionButton("crop_study_area", "Crop and Use Shapefile", class = "btn btn-primary"),
+                br(), br(),
+                actionButton("restore_study_area", "Restore Original Shapefile", class = "btn btn-warning")
+              )
+            ),
+            verbatimTextOutput("crop_summary"),
+            plotOutput("crop_preview_plot", height = "420px"),
+            br(),
+            downloadButton("download_cropped_shapefile", "Download cropped shapefile (.zip)", class = "btn btn-success btn-sm"),
+            br(), br(),
+            uiOutput("crop_status")
+          )
+        ),
+        br(),
+        div(
+          class = "row",
+          div(
+            class = "col-md-12",
             h4("Filter Points Outside Study Area"),
             p("If you loaded a study area shapefile in Step 1, you can remove occurrence points that fall outside the shapefile boundary."),
             actionButton("filter_points_by_shapefile", "Remove Points Outside Shapefile", class = "btn btn-success"),
@@ -439,6 +496,7 @@ shinyUI(
             p("The following taxa may cause problems in range extrapolation:"),
             tags$ul(
               tags$li("Singletons: Taxa with only 1 occurrence point"),
+              tags$li("Doubletons: Taxa with only 2 occurrence points (the convex hull degenerates into a line)"),
               tags$li("Degenerate: Taxa with 2 identical points (for convex hull)"),
               tags$li("Collinear: Taxa with all points on a line")
             ),
