@@ -30,6 +30,27 @@
 #' @param na_strings Character vector of strings to interpret as NA (default: c("?", "-", "NA", "")).
 #' @param remove_na Logical, if TRUE removes rows with NA values (default: TRUE).
 #' @param output_dir Character string specifying output directory (default: "out_NDM/").
+#' @param grid Grid definition (list). \code{list(mode = "default")} leaves the VNDM
+#'   default grid (10 x 10 cells). \code{list(mode = "origin", x0, y0, cell_x, cell_y)}
+#'   writes \code{gridx x0 cell_x} and \code{gridy y0 cell_y} (origin in degrees and cell
+#'   size in degrees). \code{list(mode = "rows_cols", rows, cols)} writes \code{rows} and
+#'   \code{cols}. \code{rows/cols} cannot be combined with \code{gridx/gridy}.
+#' @param fill Numeric vector of length 2 with the 'fill' parameters (percent of the cell
+#'   size, 0-100). Default \code{c(0, 0)} omits the command.
+#' @param assume Numeric vector of length 2 with the 'assume' parameters (percent of the
+#'   cell size, 0-100). Default \code{c(0, 0)} omits the command.
+#' @param groups Groups (supra-specific taxa or clades of the VNDM tree) written after the
+#'   data. One of: \code{NULL} (no groups); a named list such as
+#'   \code{list(alpha = c("Species_A", "Species_B", "Species_C"))}; a data frame with a
+#'   \code{name} column and a \code{species} (or \code{members}) column holding species
+#'   names separated by commas; or a character string with one group per line
+#'   (\code{"alpha: Species_A, Species_B"}). Species not found in the data and groups with
+#'   fewer than 2 species are skipped with a warning. At most N - 2 groups are allowed for
+#'   N species.
+#' @param include_map Logical. If \code{TRUE} and \code{shape_file} is given, the outline
+#'   of the study area is written as VNDM 'map' lines (simplified to \code{map_tol} and
+#'   limited to 300 lines of 5000 points).
+#' @param map_tol Simplification tolerance, in degrees, for the map lines (default: 0.01).
 #'
 #' @return The function does not return a value. It creates an XYD-formatted file
 #'   ready for NDM/VNDM analysis. Invisibly returns a list with conversion statistics.
@@ -53,6 +74,15 @@
 #'   \item Uses centroids as "occurrence" points for NDM
 #'   \item Exports to XYD format
 #' }
+#'
+#' **File format and options**
+#' The output follows the syntax of VNDM-NDM (Szumik et al. 2006; VNDM-NDM June 2025):
+#' each point is written as \code{longitude,latitude} (header \code{longlat}) with
+#' signed latitudes (header \code{ynegative}), species are numbered from 0 and, when
+#' groups are defined, the number of species in \code{spp} includes the groups.
+#' Optional grid (\code{gridx/gridy} or \code{rows/cols}), \code{fill}/\code{assume},
+#' groups (supra-specific taxa or clades, written after the data) and map lines (study
+#' area outline) can be requested with the arguments below.
 #'
 #' @section Shapefile Mode Workflow:
 #' When using extrapolated distributions (buffers, convex hulls, MST):
@@ -108,6 +138,15 @@
 #'   latitude = c(-3.2, -5.3)
 #' )
 #' toNDM(input_data = occurrences)
+#'
+#' # Example 2b: grid origin and cell size, fill/assume and supra-specific groups
+#' toNDM(
+#'   input_data = occurrences,
+#'   grid = list(mode = "origin", x0 = -71, y0 = 17, cell_x = 0.5, cell_y = 0.5),
+#'   fill = c(5, 5),
+#'   assume = c(25, 25),
+#'   groups = list(alpha = c("Species_A", "Species_B"))
+#' )
 #'
 #' # ============================================================================
 #' # MODE 2: From extrapolated distributions (NEW!)
@@ -289,7 +328,13 @@ toNDM <- function(input_data = NULL,
                   header = TRUE,
                   na_strings = c("?", "-", "NA", ""),
                   remove_na = TRUE,
-                  output_dir = "out_NDM/") {
+                  output_dir = "out_NDM/",
+                  grid = list(mode = "default"),
+                  fill = c(0, 0),
+                  assume = c(0, 0),
+                  groups = NULL,
+                  include_map = FALSE,
+                  map_tol = 0.01) {
 
   ######################
   ## Input validation ##
@@ -342,7 +387,27 @@ toNDM <- function(input_data = NULL,
   ## Format for NDM ####
   ######################
 
-  output <- format_for_ndm(dados)
+  # Groups (supra-specific taxa / clades) and study-area map lines
+  species_order <- sort(unique(as.character(dados[[1]])))
+  groups_df <- ndm_groups_from_input(groups, species_order)
+
+  map_rings <- NULL
+  if (isTRUE(include_map)) {
+    if (is.null(shape_file)) {
+      stop("Error: 'include_map = TRUE' requires 'shape_file' (the study area).")
+    }
+    map_rings <- ndm_map_lines_from_sf(shape_file, tol = map_tol)
+  }
+
+  occ_df <- data.frame(
+    spp = as.character(dados[[1]]),
+    long = as.numeric(as.character(dados[[2]])),
+    lat = as.numeric(as.character(dados[[3]])),
+    stringsAsFactors = FALSE
+  )
+
+  output <- format_for_ndm(occ_df, grid = grid, fill = fill, assume = assume,
+                           groups = groups_df, map_rings = map_rings)
 
   ######################
   ## Write output ######
@@ -361,6 +426,7 @@ toNDM <- function(input_data = NULL,
     output_file = file.path(output_dir, output_file),
     n_occurrences = nrow(dados),
     n_species = length(unique(dados[[1]])),
+    n_groups = attr(output, "n_groups"),
     mode = mode
   ))
 }
@@ -557,49 +623,24 @@ process_shapefiles <- function(shapefile_dir, resolution, shape_file) {
 
 #' Format data for NDM
 #' @keywords internal
-format_for_ndm <- function(dados) {
-
-  output <- list()
-  n <- 0
-  i <- 1
-  t <- 1
-  name <- ""
-  size <- nrow(dados)
-  final_species <- length(unique(dados[[1]]))
-
-  # Header
-  output$c1[t] <- 'longlat'
-  output$c2[t] <- ''
-  t <- t + 1
-
-  output$c1[t] <- paste('spp', final_species)
-  output$c2[t] <- ''
-  t <- t + 1
-
-  output$c1[t] <- 'xydata'
-  output$c2[t] <- ''
-  t <- t + 1
-
-  # Data
-  while(i <= size) {
-    if (as.character(dados[[1]][i]) != name) {
-      output$c1[t] <- paste0("sp ", n)
-      output$c2[t] <- paste0("[", as.character(dados[[1]][i]), "]")
-      name <- as.character(dados[[1]][i])
-      n <- n + 1
-      t <- t + 1
-    }
-
-    output$c1[t] <- paste(as.character(dados[[2]][i]), ',', sep = '')
-    output$c2[t] <- as.character(dados[[3]][i])
-    t <- t + 1
-    i <- i + 1
-  }
-
-  output <- na.omit(output)
-  rownames(output) <- NULL
-
-  return(output)
+format_for_ndm <- function(dados, grid = list(mode = "default"), fill = c(0, 0),
+                           assume = c(0, 0), groups = NULL, map_rings = NULL) {
+  # dados: data frame with columns spp, long, lat (species, longitude, latitude)
+  occ <- data.frame(
+    spp = as.character(dados[[1]]),
+    long = as.numeric(as.character(dados[[2]])),
+    lat = as.numeric(as.character(dados[[3]])),
+    stringsAsFactors = FALSE
+  )
+  # Single source of the NDM/VNDM syntax: R/ndm_xyd.R
+  build_ndm_xyd(
+    occ,
+    grid = grid,
+    fill = fill,
+    assume = assume,
+    groups = groups,
+    map_rings = map_rings
+  )
 }
 
 
@@ -614,14 +655,21 @@ write_ndm_file <- function(output, output_file, output_dir) {
 
   output_path <- file.path(output_dir, output_file)
 
-  write.table(
-    output,
-    file = output_path,
-    sep = "",
-    quote = FALSE,
-    row.names = FALSE,
-    col.names = FALSE
-  )
+  if (is.data.frame(output) || is.matrix(output)) {
+    # Legacy layout (two columns): kept for backward compatibility
+    write.table(
+      output,
+      file = output_path,
+      sep = "",
+      quote = FALSE,
+      row.names = FALSE,
+      col.names = FALSE
+    )
+  } else {
+    writeLines(as.character(output), con = output_path, useBytes = TRUE)
+  }
+
+  invisible(output_path)
 }
 
 

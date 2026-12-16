@@ -14,7 +14,13 @@ toNDM(
   header = TRUE,
   na_strings = c("?", "-", "NA", ""),
   remove_na = TRUE,
-  output_dir = "out_NDM/"
+  output_dir = "out_NDM/",
+  grid = list(mode = "default"),
+  fill = c(0, 0),
+  assume = c(0, 0),
+  groups = NULL,
+  include_map = FALSE,
+  map_tol = 0.01
 )
 }
 \arguments{
@@ -50,6 +56,33 @@ the study region boundary. Used to crop the grid in shapefile mode.}
 \item{remove_na}{Logical, if TRUE removes rows with NA values (default: TRUE).}
 
 \item{output_dir}{Character string specifying output directory (default: "out_NDM/").}
+
+\item{grid}{Grid definition (list). \code{list(mode = "default")} leaves the VNDM
+default grid (10 x 10 cells). \code{list(mode = "origin", x0, y0, cell_x, cell_y)}
+writes \code{gridx x0 cell_x} and \code{gridy y0 cell_y} (origin in degrees and cell
+size in degrees). \code{list(mode = "rows_cols", rows, cols)} writes \code{rows} and
+\code{cols}. \code{rows/cols} cannot be combined with \code{gridx/gridy}.}
+
+\item{fill}{Numeric vector of length 2 with the 'fill' parameters (percent of the cell
+size, 0-100). Default \code{c(0, 0)} omits the command.}
+
+\item{assume}{Numeric vector of length 2 with the 'assume' parameters (percent of the
+cell size, 0-100). Default \code{c(0, 0)} omits the command.}
+
+\item{groups}{Groups (supra-specific taxa or clades of the VNDM tree) written after the
+data. One of: \code{NULL} (no groups); a named list such as
+\code{list(alpha = c("Species_A", "Species_B", "Species_C"))}; a data frame with a
+\code{name} column and a \code{species} (or \code{members}) column holding species
+names separated by commas; or a character string with one group per line
+(\code{"alpha: Species_A, Species_B"}). Species not found in the data and groups with
+fewer than 2 species are skipped with a warning. At most N - 2 groups are allowed for
+N species.}
+
+\item{include_map}{Logical. If \code{TRUE} and \code{shape_file} is given, the outline
+of the study area is written as VNDM 'map' lines (simplified to \code{map_tol} and
+limited to 300 lines of 5000 points).}
+
+\item{map_tol}{Simplification tolerance, in degrees, for the map lines (default: 0.01).}
 }
 \value{
 The function does not return a value. It creates an XYD-formatted file
@@ -82,6 +115,15 @@ The function operates in two modes:
 \item Uses centroids as "occurrence" points for NDM
 \item Exports to XYD format
 }
+
+\strong{File format and options}
+The output follows the syntax of VNDM-NDM (Szumik et al. 2006; VNDM-NDM June 2025):
+each point is written as \code{longitude,latitude} (header \code{longlat}) with
+signed latitudes (header \code{ynegative}), species are numbered from 0 and, when
+groups are defined, the number of species in \code{spp} includes the groups.
+Optional grid (\code{gridx/gridy} or \code{rows/cols}), \code{fill}/\code{assume},
+groups (supra-specific taxa or clades, written after the data) and map lines (study
+area outline) can be requested with the arguments below.
 }
 \note{
 \itemize{
@@ -141,6 +183,15 @@ occurrences <- data.frame(
   latitude = c(-3.2, -5.3)
 )
 toNDM(input_data = occurrences)
+
+# Example 2b: grid origin and cell size, fill/assume and supra-specific groups
+toNDM(
+  input_data = occurrences,
+  grid = list(mode = "origin", x0 = -71, y0 = 17, cell_x = 0.5, cell_y = 0.5),
+  fill = c(5, 5),
+  assume = c(25, 25),
+  groups = list(alpha = c("Species_A", "Species_B"))
+)
 
 # ============================================================================
 # MODE 2: From extrapolated distributions (NEW!)

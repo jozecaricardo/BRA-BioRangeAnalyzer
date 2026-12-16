@@ -1053,7 +1053,101 @@ shinyUI(
           tabPanel(
             "NDM Export",
             br(),
-            p("Export data in NDM/VNDM format."),
+            p("Export occurrence data in the NDM/VNDM .xyd format (VNDM-NDM syntax)."),
+            div(style = "background:#f4f8fb; border-left:4px solid #337ab7; padding:8px 12px; margin-bottom:12px;",
+              tags$b("Quick guide"),
+              tags$ol(style = "margin-bottom:0; padding-left:18px;",
+                tags$li(tags$b("Data source: "), "raw occurrence points, or the Step 5 extrapolated presence cells (one point per occupied cell, at its centroid). With extrapolated cells the cell size and origin are filled in from Step 5 automatically; you can still edit them."),
+                tags$li(tags$b("Grid: "), "keep the VNDM default (10 x 10 cells), or set the origin and cell size (gridx / gridy), or the number of rows and columns. Only one of these options is used."),
+                tags$li(tags$b("Fill / assume: "), "percentages of the cell size; leave at 0 to omit them (the practice example uses 5 5 and 25 25)."),
+                tags$li(tags$b("Groups: "), "supra-specific taxa (typed, from a data column or from a species-name prefix) or clades of the loaded phylogeny. They are written after the data; at most N - 2 groups."),
+                tags$li(tags$b("Map lines: "), "optional outline of the study area, drawn under the points."),
+                tags$li("Click ", tags$b("Download NDM File"), " and read the status message below: it shows the number of species, records, groups and map lines, and any warning.")
+              )
+            ),
+            h5("Data source"),
+            radioButtons("ndm_data_source", NULL,
+              choices = c(
+                "Raw occurrence points" = "raw",
+                "Extrapolated presence cells (Step 5 grid, one point per occupied cell)" = "extrapolated"
+              ),
+              selected = "raw"
+            ),
+            conditionalPanel(
+              condition = "input.ndm_data_source == 'extrapolated'",
+              uiOutput("ndm_extrap_info")
+            ),
+            h5("Grid definition"),
+            radioButtons("ndm_grid_mode", NULL,
+              choices = c(
+                "VNDM default (10 x 10 cells)" = "default",
+                "Custom origin and cell size (gridx / gridy)" = "origin",
+                "Number of rows and columns" = "rows_cols"
+              ),
+              selected = "default"
+            ),
+            conditionalPanel(
+              condition = "input.ndm_grid_mode == 'origin'",
+              fluidRow(
+                column(3, numericInput("ndm_grid_x0", "Grid origin - longitude (x)", value = 0, step = 0.1)),
+                column(3, numericInput("ndm_grid_y0", "Grid origin - latitude (y)", value = 0, step = 0.1)),
+                column(3, numericInput("ndm_cell_x", "Cell width (longitude, degrees)", value = 0.5, min = 1e-6, step = 0.1)),
+                column(3, numericInput("ndm_cell_y", "Cell height (latitude, degrees)", value = 0.5, min = 1e-6, step = 0.1))
+              ),
+              p("Tip: the default origin is the lower-left corner of the data rounded down to a multiple of the cell size. Change it to align the grid with your study area.", style = "font-size: 11px; color: #666;")
+            ),
+            conditionalPanel(
+              condition = "input.ndm_grid_mode == 'rows_cols'",
+              fluidRow(
+                column(3, numericInput("ndm_rows", "Rows", value = 10, min = 2, step = 1)),
+                column(3, numericInput("ndm_cols", "Columns", value = 10, min = 2, step = 1))
+              )
+            ),
+            h5("Fill / assume options (percent of cell size)"),
+            fluidRow(
+              column(3, numericInput("ndm_fill_x", "fill x", value = 0, min = 0, max = 100, step = 1)),
+              column(3, numericInput("ndm_fill_y", "fill y", value = 0, min = 0, max = 100, step = 1)),
+              column(3, numericInput("ndm_assume_x", "assume x", value = 0, min = 0, max = 100, step = 1)),
+              column(3, numericInput("ndm_assume_y", "assume y", value = 0, min = 0, max = 100, step = 1))
+            ),
+            p("Leave at 0 to omit the 'fill' and 'assume' commands. Example used in the NDM practice: fill 5 5 and assume 25 25.", style = "font-size: 11px; color: #666;"),
+            h5("Groups (supra-specific taxa / clades of the VNDM tree)"),
+            selectInput("ndm_group_mode", "Define groups from:",
+              choices = c(
+                "None" = "none",
+                "Supra-specific taxa from a data column" = "column",
+                "Supra-specific taxa from species-name prefix" = "prefix",
+                "Selected nodes of the loaded phylogeny" = "nodes",
+                "All nodes of the loaded phylogeny (except the root)" = "all_nodes",
+                "Supra-specific groups (one group per line)" = "custom"
+              ),
+              selected = "none"
+            ),
+            conditionalPanel(
+              condition = "input.ndm_group_mode == 'custom'",
+              textAreaInput("ndm_group_text", "Supra-specific groups (name: species 1, species 2, ...; one group per line)",
+                rows = 5, resize = "vertical",
+                placeholder = "alpha: Genus speciesA, Genus speciesB, Genus speciesC\nbeta: Genus speciesD, Genus speciesE"
+              ),
+              p("Species names must match those in the data (spaces are accepted; underscores are written to the file). A species can belong to more than one group.", style = "font-size: 11px; color: #666;")
+            ),
+            conditionalPanel(
+              condition = "input.ndm_group_mode == 'column'",
+              uiOutput("ndm_group_column_ui")
+            ),
+            conditionalPanel(
+              condition = "input.ndm_group_mode == 'prefix'",
+              textInput("ndm_group_sep", "Separator before the epithet (e.g. _ or space)", value = "_")
+            ),
+            conditionalPanel(
+              condition = "input.ndm_group_mode == 'nodes'",
+              selectizeInput("ndm_group_nodes", "Internal node IDs (select one or more):", choices = NULL, multiple = TRUE)
+            ),
+            checkboxInput("ndm_include_map", "Include the study area outline as VNDM map lines", value = FALSE),
+            conditionalPanel(
+              condition = "input.ndm_include_map == true",
+              numericInput("ndm_map_tol", "Simplification tolerance (degrees)", value = 0.01, min = 0, step = 0.01)
+            ),
             downloadButton("download_ndm", "Download NDM File", class = "btn btn-success"),
             br(), br(),
             verbatimTextOutput("ndm_export_status")

@@ -1028,13 +1028,24 @@ function(input, output, session) {
           cat("Please select a CSV/TXT file\n")
         })
       } else {
-        data <- read_occurrence_table(input$occurrence_file)
-        
+        raw_occurrence <- read_occurrence_table(input$occurrence_file)
+
         # Standardize and validate the data
-        data <- standardize_occurrence_data(data)
+        data <- standardize_occurrence_data(raw_occurrence)
         data_store$occurrence <- data
         # Keep an untouched copy so Step 3 statistics can show the raw data
         data_store$occurrence_raw <- data
+        # Keep the extra columns (e.g. genus or supra-specific taxon) for NDM groups
+        raw_names <- tolower(names(raw_occurrence))
+        extra_cols <- setdiff(unique(raw_names), c("spp", "long", "lat"))
+        if (length(extra_cols) > 0 && "spp" %in% raw_names) {
+          names(raw_occurrence) <- raw_names
+          occ_extra <- raw_occurrence[, c("spp", extra_cols), drop = FALSE]
+          occ_extra$spp <- as.character(occ_extra$spp)
+          data_store$ndm_extra <- occ_extra
+        } else {
+          data_store$ndm_extra <- NULL
+        }
         data_store$analysis_occurrence <- NULL
         data_store$analysis_tree <- NULL
         data_store$problematic_taxa <- NULL
@@ -6420,65 +6431,362 @@ function(input, output, session) {
     }
   )
   
-  output$download_ndm <- downloadHandler(
-    filename = function() { "data.xyd" },
-    content = function(file) {
-      if (is.null(data_store$occurrence)) {
-        writeLines("Error: No occurrence data available", file)
+  # NDM/VNDM export (.xyd file, syntax of VNDM-NDM, June 2025)
+  num_or <- function(x, default) {
+    v <- suppressWarnings(as.numeric(x))
+    if (length(v) != 1 || !is.finite(v)) default else v
+  }
+
+  ndm_status <- reactiveVal("Choose the options and click 'Download NDM File'.")
+
+  output$ndm_export_status <- renderPrint({
+    cat(ndm_status(), sep = "\n")
+  })
+  # --- Data source for the NDM export -------------------------------------
+  # Step 5 stores the extrapolated presence cells per taxon
+  # (regular_grid_presence_by_taxon: list of sf with grid_id + geometry), the
+  # grid resolution (regular_grid_res) and all grid cells (regular_grid_all_sf).
+  # Origin of the Step 5 grid = lower-left corner of the lowest/leftmost cell.
+  ndm_step5_grid_info <- function() {
+    cells_by_taxon <- data_store$regular_grid_presence_by_taxon
+    res <- data_store$regular_grid_res
+    info <- list(ok = FALSE, res_x = NA_real_, res_y = NA_real_,
+                 x0 = NA_real_, y0 = NA_real_,
+                 n_taxa = 0L, n_cells = 0L, msg = NULL)
+    if (!is.list(cells_by_taxon)) {
+      cells_by_taxon <- list()
+    }
+    info$n_taxa <- length(cells_by_taxon)
+    info$n_cells <- sum(vapply(cells_by_taxon, function(x) {
+      if (is.null(x)) 0L else nrow(x)
+    }, integer(1)))
+    if (!is.null(res) && length(res) >= 1 && is.finite(suppressWarnings(as.numeric(res[1])))) {
+      info$res_x <- as.numeric(res[1])
+      info$res_y <- if (length(res) >= 2 && is.finite(suppressWarnings(as.numeric(res[2])))) as.numeric(res[2]) else info$res_x
+    }
+    if (length(cells_by_taxon) == 0 || info$n_cells == 0L) {
+      info$msg <- "No extrapolated presence grid found. Run Step 5 (MST, Convex Hull or Buffer with a regular grid) first, or choose 'Raw occurrence points'."
+      return(info)
+    }
+    if (!is.finite(info$res_x)) {
+      info$msg <- "The Step 5 grid resolution is not available. Run Step 5 again."
+      return(info)
+    }
+    all_cells <- data_store$regular_grid_all_sf
+    src <- tryCatch({
+      if (!is.null(all_cells) && inherits(all_cells, "sf") && nrow(all_cells) > 0) {
+        all_cells
       } else {
-        tryCatch({
-          # The toNDM function writes to a file, so we need to capture it
-          # We'll use the occurrence data directly since it's the most reliable way
-          
-          data <- data_store$occurrence
-          
-          # Ensure data has correct columns
-          if (!all(c("spp", "long", "lat") %in% colnames(data))) {
-            if (all(c("species", "longitude", "latitude") %in% colnames(data))) {
-              # Already correct
-            } else {
-              # Try to map columns
-              colnames(data)[1:3] <- c("species", "longitude", "latitude")
-            }
-          } else {
-            # Rename columns to match what toNDM expects internally
-            colnames(data)[colnames(data) == "spp"] <- "species"
-            colnames(data)[colnames(data) == "long"] <- "longitude"
-            colnames(data)[colnames(data) == "lat"] <- "latitude"
+        parts <- Filter(function(x) !is.null(x) && nrow(x) > 0, cells_by_taxon)
+        if (length(parts) == 0) NULL else do.call(rbind, unname(parts))
+      }
+    }, error = function(e) NULL)
+    if (is.null(src)) {
+      info$msg <- "The Step 5 grid geometry is not available. Run Step 5 again."
+      return(info)
+    }
+    bb <- tryCatch(sf::st_bbox(sf::st_geometry(src)), error = function(e) NULL)
+    if (is.null(bb)) {
+      info$msg <- "Could not read the Step 5 grid geometry. Run Step 5 again."
+      return(info)
+    }
+    # Round to 6 decimals: removes floating point noise of floor(bbox / res) * res
+    info$x0 <- round(as.numeric(bb[["xmin"]]), 6)
+    info$y0 <- round(as.numeric(bb[["ymin"]]), 6)
+    info$ok <- TRUE
+    info
+  }
+  output$ndm_extrap_info <- renderUI({
+    info <- ndm_step5_grid_info()
+    if (!info$ok) {
+      return(div(style = "color:#a94442; background:#fdf2f2; border-left:4px solid #d9534f; padding:6px 10px; margin-bottom:8px;",
+                 tags$b("Extrapolated presence cells unavailable. "), info$msg))
+    }
+    div(style = "background:#eef7ee; border-left:4px solid #5cb85c; padding:6px 10px; margin-bottom:8px;",
+        tags$b("Step 5 grid detected. "),
+        sprintf("Cell size %s x %s degrees; origin (x0, y0) = (%s, %s); %d taxa; %d occupied cells.",
+                ndm_num(info$res_x), ndm_num(info$res_y), ndm_num(info$x0), ndm_num(info$y0),
+                info$n_taxa, info$n_cells),
+        tags$br(),
+        "Each occupied cell becomes one point (its centroid). The grid mode is forced to 'Custom origin and cell size' and the cell size and origin are filled in from Step 5. You can still edit them; keep the origin on a multiple of the cell size to keep the cells aligned with the Step 5 grid.")
+  })
+  # Fill cell size and origin from Step 5 when the user chooses extrapolated cells
+  # (the user can edit them afterwards). Falls back to the default for raw points.
+  observeEvent(list(input$ndm_data_source, data_store$regular_grid_res,
+                    data_store$regular_grid_presence_by_taxon), {
+    if (identical(input$ndm_data_source, "extrapolated")) {
+      info <- ndm_step5_grid_info()
+      if (!info$ok) {
+        return()
+      }
+      updateRadioButtons(session, "ndm_grid_mode", selected = "origin")
+      updateNumericInput(session, "ndm_cell_x", value = info$res_x)
+      updateNumericInput(session, "ndm_cell_y", value = info$res_y)
+      updateNumericInput(session, "ndm_grid_x0", value = info$x0)
+      updateNumericInput(session, "ndm_grid_y0", value = info$y0)
+    } else if (identical(input$ndm_grid_mode, "origin") && !is.null(data_store$occurrence)) {
+      cell <- 0.5
+      lon_rng <- range(data_store$occurrence$long, na.rm = TRUE)
+      lat_rng <- range(data_store$occurrence$lat, na.rm = TRUE)
+      updateNumericInput(session, "ndm_cell_x", value = cell)
+      updateNumericInput(session, "ndm_cell_y", value = cell)
+      updateNumericInput(session, "ndm_grid_x0", value = floor(lon_rng[1] / cell) * cell)
+      updateNumericInput(session, "ndm_grid_y0", value = floor(lat_rng[1] / cell) * cell)
+    }
+  }, ignoreInit = TRUE)
+
+  # Columns with extra information (e.g. genus, supra-specific taxon) in the occurrence file
+  output$ndm_group_column_ui <- renderUI({
+    cols <- if (is.null(data_store$ndm_extra)) character(0) else setdiff(names(data_store$ndm_extra), "spp")
+    if (length(cols) == 0) {
+      return(helpText("No extra columns found in the occurrence file. Upload a file with a column naming the supra-specific taxon (e.g., 'genus')."))
+    }
+    selectInput("ndm_group_column", "Column with the supra-specific taxon name:", choices = cols)
+  })
+
+  # Node choices for groups defined from the phylogeny
+  observe({
+    if (!is.null(data_store$tree) && !is.null(data_store$tree$Nnode) && data_store$tree$Nnode > 0) {
+      n_tip <- ape::Ntip(data_store$tree)
+      node_choices <- as.character((n_tip + 1):(n_tip + data_store$tree$Nnode))
+    } else {
+      node_choices <- character(0)
+    }
+    updateSelectizeInput(session, "ndm_group_nodes", choices = node_choices, selected = character(0))
+  })
+
+  # Default grid origin: lower-left corner of the data rounded down to the cell size
+  observeEvent(list(input$ndm_grid_mode, data_store$occurrence), {
+    # In extrapolated-cells mode the origin/cell size come from Step 5
+    if (identical(input$ndm_data_source, "extrapolated")) {
+      return()
+    }
+    if (!identical(input$ndm_grid_mode, "origin") || is.null(data_store$occurrence)) {
+      return()
+    }
+    cell <- 0.5
+    lon_rng <- range(data_store$occurrence$long, na.rm = TRUE)
+    lat_rng <- range(data_store$occurrence$lat, na.rm = TRUE)
+    updateNumericInput(session, "ndm_cell_x", value = cell)
+    updateNumericInput(session, "ndm_cell_y", value = cell)
+    updateNumericInput(session, "ndm_grid_x0", value = floor(lon_rng[1] / cell) * cell)
+    updateNumericInput(session, "ndm_grid_y0", value = floor(lat_rng[1] / cell) * cell)
+  })
+
+  # The file is built when the user clicks "Download NDM File". The observer
+  # runs before the download request is served, and the download handler only
+  # copies the finished file (it never reads reactives: this avoids errors in
+  # the download request, which the browser would save as download_ndm.html).
+  # The NDM file is built inside the download handler, because in a real
+  # browser the download request is served BEFORE observers triggered by the
+  # button click. All inputs are read once with isolate() and passed as plain
+  # values; any error is turned into a readable message (never an HTML error
+  # page saved as download_ndm.html).
+  build_ndm_export <- function(inp = NULL) {
+    get_in <- function(nm, default = NULL) {
+      v <- if (is.null(inp)) input[[nm]] else inp[[nm]]
+      if (is.null(v)) default else v
+    }
+    messages <- character(0)
+    tmp <- tempfile(fileext = ".xyd")
+    fname <- paste0("bra_ndm_", format(Sys.Date(), "%Y%m%d"), ".xyd")
+    tryCatch({
+      if (is.null(data_store$occurrence)) {
+        stop("No occurrence data available")
+      }
+      data_source <- get_in("ndm_data_source", "raw")
+      extrapolated <- identical(data_source, "extrapolated")
+      step5 <- NULL
+      if (extrapolated) {
+        # One point per occupied Step 5 cell, at the cell centroid
+        step5 <- ndm_step5_grid_info()
+        if (!step5$ok) {
+          stop(step5$msg)
+        }
+        cells_by_taxon <- data_store$regular_grid_presence_by_taxon
+        occ_rows <- list()
+        for (tx in names(cells_by_taxon)) {
+          cells <- cells_by_taxon[[tx]]
+          if (is.null(cells) || nrow(cells) == 0) next
+          geom <- tryCatch(sf::st_geometry(cells), error = function(e) NULL)
+          if (is.null(geom) || length(geom) == 0) next
+          crs_cells <- sf::st_crs(geom)
+          if (!is.na(crs_cells) && !isTRUE(sf::st_is_longlat(crs_cells))) {
+            geom <- tryCatch(sf::st_transform(geom, 4326), error = function(e) {
+              stop(sprintf("Could not reproject the grid cells of %s to WGS84: %s", tx, conditionMessage(e)))
+            })
           }
-          
-          # Remove NAs
-          data <- data[complete.cases(data[, c("longitude", "latitude")]), ]
-          
-          # Get unique species
-          species_list <- unique(data$species)
-          species_list <- species_list[species_list != ""]
-          
-          # Write NDM format
-          cat("xyddata", file = file, sep = "\n")
-          
-          for (sp in species_list) {
-            sp_data <- data[data$species == sp, ]
-            
-            if (nrow(sp_data) > 0) {
-              # Replace spaces with underscores in species name
-              sp_name <- gsub(" ", "_", sp)
-              
-              cat(paste(sp_name, " ", nrow(sp_data)), file = file, sep = "\n", append = TRUE)
-              
-              for (i in 1:nrow(sp_data)) {
-                cat(paste(sp_data$longitude[i], sp_data$latitude[i]), file = file, sep = "\n", append = TRUE)
-              }
-            }
+          cen <- tryCatch(suppressWarnings(sf::st_coordinates(sf::st_centroid(geom))),
+                          error = function(e) NULL)
+          if (is.null(cen) || nrow(cen) == 0) {
+            cen <- tryCatch(suppressWarnings(sf::st_coordinates(sf::st_point_on_surface(geom))),
+                            error = function(e) NULL)
           }
-          
-        }, error = function(e) {
-          writeLines(paste("Error generating NDM file:", e$message), file)
-        })
+          if (is.null(cen) || nrow(cen) == 0) next
+          occ_rows[[length(occ_rows) + 1]] <- data.frame(
+            spp = as.character(tx), long = cen[, 1], lat = cen[, 2],
+            stringsAsFactors = FALSE
+          )
+        }
+        if (length(occ_rows) == 0) {
+          stop("No occupied cells found in the Step 5 extrapolated grid.")
+        }
+        data <- do.call(rbind, occ_rows)
+      } else {
+        data <- data_store$occurrence
+      }
+      # In extrapolated mode the grid is always gridx/gridy (Step 5 values as
+      # defaults; the user may still edit cell size and origin)
+      grid_mode <- if (extrapolated) "origin" else get_in("ndm_grid_mode", "default")
+      cell_def <- 0.5
+      lon_min <- suppressWarnings(min(data$long, na.rm = TRUE))
+      lat_min <- suppressWarnings(min(data$lat, na.rm = TRUE))
+      def_cell_x <- if (extrapolated) step5$res_x else cell_def
+      def_cell_y <- if (extrapolated) step5$res_y else cell_def
+      def_x0 <- if (extrapolated) step5$x0 else floor(lon_min / def_cell_x) * def_cell_x
+      def_y0 <- if (extrapolated) step5$y0 else floor(lat_min / def_cell_y) * def_cell_y
+      grid <- list(
+        mode = grid_mode,
+        x0 = num_or(get_in("ndm_grid_x0"), def_x0),
+        y0 = num_or(get_in("ndm_grid_y0"), def_y0),
+        cell_x = num_or(get_in("ndm_cell_x"), def_cell_x),
+        cell_y = num_or(get_in("ndm_cell_y"), def_cell_y),
+        rows = num_or(get_in("ndm_rows"), 10),
+        cols = num_or(get_in("ndm_cols"), 10)
+      )
+      if (extrapolated) {
+        # Centroids sit at the centre of Step 5 cells: warn if the user changed
+        # the cell size or moved the origin off the Step 5 grid alignment
+        if (abs(grid$cell_x - step5$res_x) > 1e-6 || abs(grid$cell_y - step5$res_y) > 1e-6) {
+          messages <- c(messages, sprintf(
+            "Warning: NDM cell size (%s x %s) differs from the Step 5 grid (%s x %s); VNDM may split or merge the presence cells",
+            ndm_num(grid$cell_x), ndm_num(grid$cell_y), ndm_num(step5$res_x), ndm_num(step5$res_y)))
+        }
+        off_x <- (grid$x0 - step5$x0) / grid$cell_x
+        off_y <- (grid$y0 - step5$y0) / grid$cell_y
+        if (abs(off_x - round(off_x)) > 1e-4 || abs(off_y - round(off_y)) > 1e-4) {
+          messages <- c(messages, sprintf(
+            "Warning: grid origin (%s, %s) is not aligned with the Step 5 grid (origin %s, %s); some points may fall into neighbouring VNDM cells",
+            ndm_num(grid$x0), ndm_num(grid$y0), ndm_num(step5$x0), ndm_num(step5$y0)))
+        }
+      }
+      fill <- c(num_or(get_in("ndm_fill_x"), 0), num_or(get_in("ndm_fill_y"), 0))
+      assume <- c(num_or(get_in("ndm_assume_x"), 0), num_or(get_in("ndm_assume_y"), 0))
+
+      # Species order used in the file (groups refer to these 0-based numbers)
+      species_order <- sort(unique(as.character(data$spp)))
+      grp <- build_ndm_groups(
+        species_order,
+        mode = get_in("ndm_group_mode", "none"),
+        extra = data_store$ndm_extra,
+        column = get_in("ndm_group_column"),
+        sep = get_in("ndm_group_sep", "_"),
+        tree = data_store$tree,
+        nodes = get_in("ndm_group_nodes"),
+        text = get_in("ndm_group_text")
+      )
+      messages <- c(messages, grp$messages)
+
+      map_rings <- NULL
+      if (isTRUE(get_in("ndm_include_map"))) {
+        study_area <- data_store$study_area_shapefile %||% data_store$study_area
+        map_rings <- tryCatch(
+          ndm_map_lines_from_sf(study_area, tol = num_or(get_in("ndm_map_tol"), 0.01)),
+          error = function(e) {
+            messages <<- c(messages, paste0("Map lines skipped: ", conditionMessage(e)))
+            NULL
+          }
+        )
+        if (!is.null(map_rings)) {
+          messages <- c(messages, attr(map_rings, "messages"))
+        }
+      }
+
+      lines <- withCallingHandlers(
+        build_ndm_xyd(data, grid = grid, fill = fill, assume = assume,
+                      groups = grp$groups, map_rings = map_rings),
+        warning = function(w) {
+          messages <<- c(messages, paste0("Warning: ", conditionMessage(w)))
+          invokeRestart("muffleWarning")
+        }
+      )
+      writeLines(lines, useBytes = TRUE, con = tmp)
+
+      n_sp <- attr(lines, "n_species")
+      n_rec <- attr(lines, "n_records")
+      n_grp <- attr(lines, "n_groups")
+      grid_label <- switch(
+        grid_mode,
+        "origin" = sprintf("gridx %s %s / gridy %s %s%s",
+                           ndm_num(grid$x0), ndm_num(grid$cell_x),
+                           ndm_num(grid$y0), ndm_num(grid$cell_y),
+                           if (extrapolated) " (Step 5 values as defaults)" else ""),
+        "rows_cols" = sprintf("rows %d / cols %d", as.integer(grid$rows), as.integer(grid$cols)),
+        "VNDM default (10 x 10 cells, no gridx/gridy)"
+      )
+      source_label <- if (extrapolated) {
+        sprintf("extrapolated presence cells (Step 5 grid; %d cells at cell centroids, %d taxa)", nrow(data), length(unique(data$spp)))
+      } else {
+        "raw occurrence points"
+      }
+      summary_lines <- c(
+        sprintf("NDM (.xyd) file written: %s", fname),
+        sprintf("Data source: %s", source_label),
+        sprintf("Species: %d  |  records: %d", n_sp, n_rec),
+        sprintf("Grid: %s", grid_label),
+        sprintf("Groups: %d (VNDM limit: %d = N - 2)", n_grp, max(0L, n_sp - 2L)),
+        if (!is.null(map_rings)) sprintf("Map lines: %d", length(map_rings)),
+        if (length(messages) > 0) c("Messages:", paste0("  - ", messages))
+      )
+      list(name = fname, path = tmp, summary = paste(summary_lines, collapse = "\n"))
+    }, error = function(e) {
+      writeLines(paste("Error generating NDM file:", e$message), con = tmp)
+      list(
+        name = "bra_ndm_error.txt",
+        path = tmp,
+        summary = paste(c(
+          sprintf("Error: %s", e$message),
+          if (length(messages) > 0) c("Messages:", paste0("  - ", messages))
+        ), collapse = "\n")
+      )
+    })
+  }
+
+  # Update the status box without an observer on the button (see comment above)
+  set_ndm_status <- function(txt) {
+    tryCatch(ndm_status(txt), error = function(e) NULL)
+  }
+
+  output$download_ndm <- downloadHandler(
+    filename = function() {
+      f <- session$userData$ndm_file
+      if (is.null(f)) paste0("bra_ndm_", format(Sys.Date(), "%Y%m%d"), ".xyd") else f$name
+    },
+    content = function(file) {
+      inp <- tryCatch(shiny::isolate(shiny::reactiveValuesToList(input)),
+                      error = function(e) NULL)
+      res <- tryCatch(
+        build_ndm_export(inp),
+        error = function(e) {
+          tmp <- tempfile(fileext = ".txt")
+          writeLines(paste("Error generating NDM file:", e$message), tmp)
+          list(
+            name = "bra_ndm_error.txt",
+            path = tmp,
+            summary = paste("Error: ", e$message, "\nNo file was written. Change the options and try again.", sep = "")
+          )
+        }
+      )
+      session$userData$ndm_file <- res
+      set_ndm_status(res$summary)
+      ok <- tryCatch(file.copy(res$path, file, overwrite = TRUE),
+                     error = function(e) FALSE)
+      if (!isTRUE(ok)) {
+        writeLines("Error: could not write the NDM file to the download location.", file)
       }
     }
   )
-  
+
   # Shapefiles Download Logic
   
   # Reactive value to store the list of files
