@@ -6200,8 +6200,8 @@ function(input, output, session) {
   
   output$download_tnt_matrix <- downloadHandler(
     filename = function() {
-      matrix_sel <- resolve_matrix_for_export(input$matrix_export_basis)
-      paste0("pres_abs_", matrix_sel$basis, ".tnt")
+      # Same name as the "proc" line of the TNT PAE-PCE script (pres_abs.tnt)
+      "pres_abs.tnt"
     },
     content = function(file) {
       matrix_sel <- resolve_matrix_for_export(input$matrix_export_basis)
@@ -6364,7 +6364,8 @@ function(input, output, session) {
         # The generate_tnt_pae_pce function expects a matrix file to exist
         matrix_path <- "out_TNT/pres_abs.tnt"
         
-        # If the matrix file doesn't exist but we have data, create it
+        # Always (re)write the matrix used by the script, so that it never uses a
+        # stale file from an earlier run; the script refers to it as "pres_abs.tnt"
         if (!file.exists(matrix_path) && !is.null(data_store$pres_abs)) {
           dir.create("out_TNT", showWarnings = FALSE)
           matrix_sel <- resolve_matrix_for_export(input$matrix_export_basis)
@@ -6417,8 +6418,12 @@ function(input, output, session) {
         }
         
         # Now call the function with default parameters as requested
+        # Matrix, logs and round outputs all live in out_TNT/ (the script uses
+        # out_TNT/pres_abs.tnt): save the downloaded pres_abs.tnt there and run
+        # the script from the folder that contains out_TNT/.
         script_path <- generate_tnt_pae_pce(
           matrix_file = matrix_path,
+          script_matrix_file = "out_TNT/pres_abs.tnt",
           output_file = "PAE_PCE_tntAUTO.run",
           max_iterations = 10,
           search_replicates = 4,

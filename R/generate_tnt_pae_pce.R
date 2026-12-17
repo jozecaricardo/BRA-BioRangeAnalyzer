@@ -9,6 +9,9 @@
 #' @param search_replicates Integer. Number of search replicates to perform (default: 4)
 #' @param search_method Character. Search method to use: "traditional" or "new_technology" (default: "new_technology")
 #' @param output_dir Character. Directory for output files (default: "out_TNT/")
+#' @param script_matrix_file Character. Matrix path written in the script (the \code{proc}
+#'   line). Default: \code{matrix_file}. Use a bare file name (e.g. \code{"pres_abs.tnt"})
+#'   so that the script works wherever the user runs TNT, together with the matrix file.
 #'
 #' @details
 #' This function generates a TNT script that performs iterative PAE-PCE analysis:
@@ -64,6 +67,7 @@
 #'
 #' @export
 generate_tnt_pae_pce <- function(matrix_file = "out_TNT/pres_abs.tnt",
+                                 script_matrix_file = matrix_file,
                                  output_file = "PAE_PCE_tntAUTO.run",
                                  max_iterations = 10,
                                  search_replicates = 4,
@@ -97,6 +101,7 @@ generate_tnt_pae_pce <- function(matrix_file = "out_TNT/pres_abs.tnt",
 
   message("Generating TNT PAE-PCE script based on template...")
   message(paste0("  Matrix: ", matrix_file))
+  message(paste0("  Script matrix path: ", script_matrix_file))
   message(paste0("  Output: ", output_file))
   message(paste0("  Max iterations: ", max_iterations))
   message(paste0("  Search replicates: ", search_replicates))
@@ -115,7 +120,7 @@ generate_tnt_pae_pce <- function(matrix_file = "out_TNT/pres_abs.tnt",
   cat("\n", file = con)
   cat("report-;\n", file = con)
   cat("\n", file = con)
-  cat(paste0("proc ", matrix_file, " ;\n"), file = con)
+  cat(paste0("proc ", script_matrix_file, " ;\n"), file = con)
   cat("\n", file = con)
   cat("hold 99999;\n", file = con)
   cat("\n", file = con)
@@ -124,7 +129,7 @@ generate_tnt_pae_pce <- function(matrix_file = "out_TNT/pres_abs.tnt",
   cat("================================================================================\n", file = con)
   cat("           partially AUTOMATED PAE-PCE ANALYSIS - SUMMARY\n", file = con)
   cat("================================================================================\n", file = con)
-  cat(paste0("Matrix: ", matrix_file, "\n"), file = con)
+  cat(paste0("Matrix: ", script_matrix_file, "\n"), file = con)
   cat(paste0("Max iterations: ", max_iterations, " (by author)\n"), file = con)
   cat("================================================================================\n", file = con)
   cat(";\n", file = con)

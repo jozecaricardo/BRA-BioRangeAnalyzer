@@ -6,6 +6,7 @@
 \usage{
 generate_tnt_pae_pce(
   matrix_file = "out_TNT/pres_abs.tnt",
+  script_matrix_file = matrix_file,
   output_file = "PAE_PCE_tntAUTO.run",
   max_iterations = 10,
   search_replicates = 4,
@@ -15,6 +16,10 @@ generate_tnt_pae_pce(
 }
 \arguments{
 \item{matrix_file}{Character. Path to the TNT matrix file (default: "out_TNT/pres_abs.tnt")}
+
+\item{script_matrix_file}{Character. Matrix path written in the script (the \code{proc}
+line). Default: \code{matrix_file}. Use a bare file name (e.g. \code{"pres_abs.tnt"})
+so that the script works wherever the user runs TNT, together with the matrix file.}
 
 \item{output_file}{Character. Name of the output TNT script file (default: "PAE_PCE_tntAUTO.run")}
 

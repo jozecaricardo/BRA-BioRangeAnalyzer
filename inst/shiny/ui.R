@@ -1016,6 +1016,7 @@ shinyUI(
             "TNT Matrix",
             br(),
             p("Export presence-absence matrix in TNT format."),
+            p(tags$em("Saved as pres_abs.tnt, the name used by the 'TNT PAE-PCE Script'."), style = "font-size: 12px; color: #555;"),
             downloadButton("download_tnt_matrix", "Download TNT Matrix", class = "btn btn-success"),
             br(), br(),
             verbatimTextOutput("tnt_export_status")
@@ -1045,6 +1046,7 @@ shinyUI(
             "TNT PAE-PCE Script",
             br(),
             p("Generate a script for TNT PAE-PCE analysis."),
+            p(tags$em("The script loads out_TNT/pres_abs.tnt and writes its logs, trees and round outputs in out_TNT/. Create a folder named out_TNT, save the matrix downloaded from 'TNT Matrix' inside it as pres_abs.tnt, keep the script next to that folder and run TNT from there."), style = "font-size: 12px; color: #555;"),
             downloadButton("download_tnt_script", "Download TNT Script", class = "btn btn-success"),
             br(), br(),
             verbatimTextOutput("tnt_script_status")
