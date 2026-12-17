@@ -1090,11 +1090,11 @@ shinyUI(
               condition = "input.ndm_grid_mode == 'origin'",
               fluidRow(
                 column(3, numericInput("ndm_grid_x0", "Grid origin - longitude (x)", value = 0, step = 0.1)),
-                column(3, numericInput("ndm_grid_y0", "Grid origin - latitude (y)", value = 0, step = 0.1)),
+                column(3, numericInput("ndm_grid_y0", "Grid origin - latitude (y, south edge)", value = 0, step = 0.1)),
                 column(3, numericInput("ndm_cell_x", "Cell width (longitude, degrees)", value = 0.5, min = 1e-6, step = 0.1)),
                 column(3, numericInput("ndm_cell_y", "Cell height (latitude, degrees)", value = 0.5, min = 1e-6, step = 0.1))
               ),
-              p("Tip: the default origin is the lower-left corner of the data rounded down to a multiple of the cell size. Change it to align the grid with your study area.", style = "font-size: 11px; color: #666;")
+              p("Tip: the default origin is the lower-left corner of the data rounded down to a multiple of the cell size. Change it to align the grid with your study area. The latitude typed here is the south edge of the grid; the VNDM file stores the north edge (gridy), which the app computes for you.", style = "font-size: 11px; color: #666;")
             ),
             conditionalPanel(
               condition = "input.ndm_grid_mode == 'rows_cols'",

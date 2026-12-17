@@ -8867,8 +8867,11 @@ pae_pce <- function(...) {
 # Notes on the VNDM parser (vndm.c):
 #   - default reading of a coordinate pair is "latitude,longitude"; the command
 #     "longlat" switches to longitude first;
-#   - default y sign expects positive = south; "ynegative" keeps latitudes as
-#     written (south negative), which is what we use for signed decimal degrees;
+#   - default y sign expects positive = south (y is read as -latitude) for both
+#     data and map lines; we write latitude as is (south negative) and never use
+#     "ynegative" (with it VNDM draws points and outline upside down);
+#   - "gridy" is the NORTH edge of the grid (top row on screen); the user gives
+#     the southern origin (south-west corner), so the north edge is written;
 #   - pairs must be comma-separated unless "nocommas" is given;
 #   - species are numbered from 0; group members are species numbers;
 #   - the number declared in "spp n" must be at least the number of species plus
@@ -8891,9 +8894,34 @@ ndm_clean_name <- function(x) {
   x
 }
 
+# Latitude of the northern grid edge: the user gives the south-west origin
+# (lower-left corner), VNDM needs the top (north) edge in "gridy". The number of
+# rows is derived from the data (or from grid$y_max, if given).
+ndm_grid_north_y <- function(grid, lats) {
+  if (is.null(grid) || !identical(grid$mode, "origin")) {
+    return(NULL)
+  }
+  vals <- suppressWarnings(as.numeric(c(grid$y0, grid$cell_y)))
+  if (length(vals) != 2 || any(!is.finite(vals)) || vals[2] <= 0) {
+    return(NULL)  # invalid input: ndm_grid_lines() reports the error
+  }
+  lats <- lats[is.finite(lats)]
+  # grid$y_max (optional): northern edge of the grid when the grid covers more
+  # than the points (e.g. the Step 5 grid, which spans the study area outline)
+  top <- suppressWarnings(as.numeric(grid$y_max))
+  if (length(top) != 1 || !is.finite(top) || top < vals[1]) {
+    if (length(lats) == 0) {
+      return(NULL)
+    }
+    top <- max(lats)
+  }
+  n_rows <- max(1, ceiling((top - vals[1]) / vals[2] - 1e-9))
+  vals[1] + n_rows * vals[2]
+}
 # Header lines for the grid definition.
 # grid: list(mode = "default" | "origin" | "rows_cols", x0, y0, cell_x, cell_y, rows, cols)
-ndm_grid_lines <- function(grid) {
+# y0 is the southern origin; north_y (if given) is written as the "gridy" origin.
+ndm_grid_lines <- function(grid, north_y = NULL) {
   mode <- if (is.null(grid) || is.null(grid$mode)) "default" else grid$mode
   if (identical(mode, "default")) {
     return(character(0))
@@ -8908,7 +8936,8 @@ ndm_grid_lines <- function(grid) {
     }
     return(c(
       sprintf("gridx %s %s", ndm_num(grid$x0), ndm_num(grid$cell_x)),
-      sprintf("gridy %s %s", ndm_num(grid$y0), ndm_num(grid$cell_y))
+      sprintf("gridy %s %s", ndm_num(if (is.null(north_y)) grid$y0 else north_y),
+              ndm_num(grid$cell_y))
     ))
   }
   if (identical(mode, "rows_cols")) {
@@ -8954,6 +8983,10 @@ ndm_map_lines <- function(map_rings) {
   if (length(lines) == 0) {
     return(character(0))
   }
+  # No "ynegative" here (nor in the header): vndm.c reads data with ysign = -1
+  # and map lines with ysignmap = -1 (default), i.e. both as -latitude (south
+  # positive, as the screen). "ynegative" sets them to 1 and the whole map is
+  # drawn upside down.
   c("map", lines)
 }
 
@@ -9014,11 +9047,13 @@ build_ndm_xyd <- function(data,
   if (any(assume != 0)) {
     header <- c(header, sprintf("assume %s %s", ndm_num(assume[1], 2), ndm_num(assume[2], 2)))
   }
+  # "gridy" is the north edge (VNDM multiplies the value by the default y sign
+  # -1, which turns the northern latitude into the top row)
+  north_y <- ndm_grid_north_y(grid, occ$lat)
   header <- c(
     header,
-    ndm_grid_lines(grid),
     "longlat",    # first number of each pair = longitude
-    "ynegative",  # latitudes as written (south negative)
+    ndm_grid_lines(grid, north_y = north_y),
     sprintf("spp %d", n_terms + n_groups),
     "xydata"
   )
@@ -9048,6 +9083,7 @@ build_ndm_xyd <- function(data,
   attr(out, "n_records") <- n_records
   attr(out, "n_groups") <- n_groups
   attr(out, "species") <- spp_names
+  attr(out, "grid_north") <- north_y
   out
 }
 

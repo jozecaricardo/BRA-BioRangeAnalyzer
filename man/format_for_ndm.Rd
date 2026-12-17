@@ -4,7 +4,14 @@
 \alias{format_for_ndm}
 \title{Format data for NDM}
 \usage{
-format_for_ndm(dados)
+format_for_ndm(
+  dados,
+  grid = list(mode = "default"),
+  fill = c(0, 0),
+  assume = c(0, 0),
+  groups = NULL,
+  map_rings = NULL
+)
 }
 \description{
 Format data for NDM

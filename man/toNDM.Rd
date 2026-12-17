@@ -59,8 +59,13 @@ the study region boundary. Used to crop the grid in shapefile mode.}
 
 \item{grid}{Grid definition (list). \code{list(mode = "default")} leaves the VNDM
 default grid (10 x 10 cells). \code{list(mode = "origin", x0, y0, cell_x, cell_y)}
-writes \code{gridx x0 cell_x} and \code{gridy y0 cell_y} (origin in degrees and cell
-size in degrees). \code{list(mode = "rows_cols", rows, cols)} writes \code{rows} and
+writes \code{gridx x0 cell_x} and \code{gridy Y cell_y} (cell size in degrees).
+\code{y0} is the southern edge of the grid (lower-left corner); VNDM expects
+the northern edge in \code{gridy}, so \code{Y} is computed as the smallest
+latitude on the grid (a multiple of the cell size) that covers all points,
+unless \code{grid$y_max} is given (northern edge of a grid that covers more
+than the points, e.g. the Step 5 grid).
+\code{list(mode = "rows_cols", rows, cols)} writes \code{rows} and
 \code{cols}. \code{rows/cols} cannot be combined with \code{gridx/gridy}.}
 
 \item{fill}{Numeric vector of length 2 with the 'fill' parameters (percent of the cell
@@ -119,7 +124,8 @@ The function operates in two modes:
 \strong{File format and options}
 The output follows the syntax of VNDM-NDM (Szumik et al. 2006; VNDM-NDM June 2025):
 each point is written as \code{longitude,latitude} (header \code{longlat}) with
-signed latitudes (header \code{ynegative}), species are numbered from 0 and, when
+latitude as is (south negative; no \code{ynegative} keyword, which would flip
+the display in VNDM), species are numbered from 0 and, when
 groups are defined, the number of species in \code{spp} includes the groups.
 Optional grid (\code{gridx/gridy} or \code{rows/cols}), \code{fill}/\code{assume},
 groups (supra-specific taxa or clades, written after the data) and map lines (study

@@ -5995,6 +5995,20 @@ function(input, output, session) {
       available_irregular = !is.null(irregular_mat)
     )
   }
+  # Areas (rows of the presence-absence matrix) without any species (all-zero
+  # rows) are not useful in NEXUS/TNT exports. Keep ROOT only when asked
+  # (TNT needs it as outgroup). Robust to numeric, logical or text matrices.
+  drop_empty_area_rows <- function(mat, keep_root = FALSE) {
+    if (is.null(mat) || nrow(mat) == 0) {
+      return(mat)
+    }
+    is_root <- toupper(rownames(mat)) == "ROOT"
+    has_pres <- apply(mat, 1, function(r) {
+      any(!is.na(r) & r != 0 & r != "0" & r != "")
+    })
+    keep <- has_pres | (is_root & keep_root)
+    mat[keep, , drop = FALSE]
+  }
 
   output$matrix_export_status <- renderPrint({
     info <- resolve_matrix_for_export(input$matrix_export_basis)
@@ -6150,11 +6164,9 @@ function(input, output, session) {
             }
           }
           
-          # Keep empty rows for regular grids; drop them for irregular areas
-          if (isTRUE(matrix_sel$is_irregular)) {
-            row_sums <- rowSums(mat)
-            mat <- mat[row_sums > 0, , drop = FALSE]
-          }
+          # Drop areas without any species (all-zero rows)
+          mat <- drop_empty_area_rows(mat, keep_root = FALSE)
+
           
           # Abbreviate area names for compatibility (A, B, C, ...)
           area_codes <- abbreviate_area_labels(row.names(mat), label_lookup = get_area_label_lookup())
@@ -6208,11 +6220,9 @@ function(input, output, session) {
             mat <- rbind(mat, ROOT = rep(0, ncol(mat)))
           }
           
-          # Keep empty rows for regular grids; drop them for irregular areas
-          if (isTRUE(matrix_sel$is_irregular)) {
-            row_sums <- rowSums(mat)
-            mat <- mat[row_sums > 0, , drop = FALSE]
-          }
+
+          # Drop areas without any species (all-zero rows); ROOT is kept
+          mat <- drop_empty_area_rows(mat, keep_root = TRUE)
           
           # Abbreviate area names for compatibility (A, B, C, ...), preserving ROOT
           area_codes <- abbreviate_area_labels(row.names(mat), label_lookup = get_area_label_lookup())
@@ -6289,11 +6299,9 @@ function(input, output, session) {
             mat <- mat[-nrow(mat), , drop = FALSE]
           }
           
-          # Keep empty rows for regular grids; drop them for irregular areas
-          if (isTRUE(matrix_sel$is_irregular)) {
-            row_sums <- rowSums(mat)
-            mat <- mat[row_sums > 0, , drop = FALSE]
-          }
+
+          # Drop areas without any species (all-zero rows)
+          mat <- drop_empty_area_rows(mat, keep_root = FALSE)
           
           # Abbreviate area names for compatibility (A, B, C, ...)
           area_codes <- abbreviate_area_labels(row.names(mat), label_lookup = get_area_label_lookup())
@@ -6369,12 +6377,12 @@ function(input, output, session) {
             mat <- rbind(mat, ROOT = rep(0, ncol(mat)))
           }
           
-          # Keep empty rows for regular grids; drop them for irregular areas
-          if (isTRUE(matrix_sel$is_irregular)) {
-            row_sums <- rowSums(mat)
-            mat <- mat[row_sums > 0, , drop = FALSE]
-          }
+
+          # Drop areas without any species (all-zero rows); ROOT is kept
+          mat <- drop_empty_area_rows(mat, keep_root = TRUE)
           
+          area_codes <- abbreviate_area_labels(row.names(mat), label_lookup = get_area_label_lookup())
+          row.names(mat) <- area_codes$labels
           taxa <- row.names(mat)
           n.cara <- ncol(mat)
           n.taxa <- nrow(mat)
@@ -6451,7 +6459,7 @@ function(input, output, session) {
     cells_by_taxon <- data_store$regular_grid_presence_by_taxon
     res <- data_store$regular_grid_res
     info <- list(ok = FALSE, res_x = NA_real_, res_y = NA_real_,
-                 x0 = NA_real_, y0 = NA_real_,
+                 x0 = NA_real_, y0 = NA_real_, x1 = NA_real_, y1 = NA_real_,
                  n_taxa = 0L, n_cells = 0L, msg = NULL)
     if (!is.list(cells_by_taxon)) {
       cells_by_taxon <- list()
@@ -6493,6 +6501,8 @@ function(input, output, session) {
     # Round to 6 decimals: removes floating point noise of floor(bbox / res) * res
     info$x0 <- round(as.numeric(bb[["xmin"]]), 6)
     info$y0 <- round(as.numeric(bb[["ymin"]]), 6)
+    info$x1 <- round(as.numeric(bb[["xmax"]]), 6)
+    info$y1 <- round(as.numeric(bb[["ymax"]]), 6)
     info$ok <- TRUE
     info
   }
@@ -6652,7 +6662,9 @@ function(input, output, session) {
         cell_x = num_or(get_in("ndm_cell_x"), def_cell_x),
         cell_y = num_or(get_in("ndm_cell_y"), def_cell_y),
         rows = num_or(get_in("ndm_rows"), 10),
-        cols = num_or(get_in("ndm_cols"), 10)
+        cols = num_or(get_in("ndm_cols"), 10),
+        # Step 5 grid: northern edge of the grid (bbox of the study-area grid)
+        y_max = if (extrapolated) step5$y1 else NULL
       )
       if (extrapolated) {
         # Centroids sit at the centre of Step 5 cells: warn if the user changed
@@ -6719,7 +6731,7 @@ function(input, output, session) {
         grid_mode,
         "origin" = sprintf("gridx %s %s / gridy %s %s%s",
                            ndm_num(grid$x0), ndm_num(grid$cell_x),
-                           ndm_num(grid$y0), ndm_num(grid$cell_y),
+                           ndm_num(attr(lines, "grid_north") %||% grid$y0), ndm_num(grid$cell_y),
                            if (extrapolated) " (Step 5 values as defaults)" else ""),
         "rows_cols" = sprintf("rows %d / cols %d", as.integer(grid$rows), as.integer(grid$cols)),
         "VNDM default (10 x 10 cells, no gridx/gridy)"
