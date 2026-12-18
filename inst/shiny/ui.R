@@ -159,6 +159,12 @@ shinyUI(
           class = "row",
           div(
             class = "col-md-6",
+            radioButtons("occurrence_source", "Occurrence data source:",
+                         choices = c("CSV/TXT with spp, long, lat" = "csv",
+                                     "GBIF Darwin Core file (.zip, .csv, .txt)" = "gbif"),
+                         selected = "csv", inline = TRUE),
+            conditionalPanel(
+              condition = "input.occurrence_source == 'csv'",
             h4("Occurrence Data", tags$span("(Required)", style = "color: red; font-weight: bold;")),
             div(
               class = "guidance-text",
@@ -176,6 +182,61 @@ shinyUI(
             actionButton("load_occurrence", "Load Data", class = "btn btn-primary"),
             br(), br(),
             htmlOutput("data_status")
+            ),
+            conditionalPanel(
+              condition = "input.occurrence_source == 'gbif'",
+              h4("GBIF / Darwin Core Data", tags$span("(Optional cleaning)", style = "color: green; font-weight: bold;")),
+              div(
+                class = "guidance-text",
+                p("Upload a GBIF download (.zip with occurrence.txt) or a Darwin Core CSV/TXT/TSV file."),
+                p("Needs the columns 'species', 'decimalLongitude' and 'decimalLatitude'. Every step below is optional."),
+                p(em("Name checks need internet (GBIF backbone). The first CoordinateCleaner run downloads Natural Earth data."))
+              ),
+              fileInput("gbif_file", "Choose GBIF file:", accept = c(".zip", ".csv", ".txt", ".tsv")),
+              actionButton("gbif_read", "Read file", class = "btn btn-primary"),
+              br(), br(),
+              htmlOutput("gbif_file_info"),
+              hr(),
+              h5("Cleaning steps"),
+              checkboxInput("gbif_name_case", "1. Sentence case for taxon names (lower case except the first letter)", TRUE),
+              checkboxInput("gbif_remove_irregular", "Remove records with irregular names (non-alphabetic characters, wrong number of words)", TRUE),
+              checkboxInput("gbif_check_backbone", "2. Validate names against the GBIF backbone (needs internet)", TRUE),
+              checkboxInput("gbif_replace_synonyms", "Replace synonyms by the accepted name", FALSE),
+              checkboxInput("gbif_remove_unmatched", "Remove records whose name is not found in the GBIF backbone", FALSE),
+              checkboxInput("gbif_check_spelling", "3. Flag possible spelling mistakes (edit distance within the same genus)", TRUE),
+              checkboxInput("gbif_apply_spelling", "Apply the spelling suggestions", FALSE),
+              numericInput("gbif_max_dist", "Maximum edit distance", 2, min = 1, max = 5, step = 1),
+              checkboxInput("gbif_remove_no_coords", "4. Remove records without coordinates", TRUE),
+              checkboxInput("gbif_filter_basis", "5. Remove records with unsuitable basisOfRecord", TRUE),
+              conditionalPanel(
+                condition = "input.gbif_filter_basis",
+                uiOutput("gbif_basis_choices_ui"),
+                checkboxInput("gbif_keep_na_basis", "Keep records with missing basisOfRecord", TRUE)
+              ),
+              checkboxInput("gbif_filter_year", "6. Exclude records older than a given year", FALSE),
+              conditionalPanel(
+                condition = "input.gbif_filter_year",
+                numericInput("gbif_min_year", "Keep records with year greater than", 1945, min = 1800, max = 2100, step = 1),
+                checkboxInput("gbif_year_keep_na", "Keep records with missing year", FALSE)
+              ),
+              checkboxInput("gbif_filter_rank", "7. Keep only records identified at the selected ranks", TRUE),
+              conditionalPanel(
+                condition = "input.gbif_filter_rank",
+                uiOutput("gbif_rank_choices_ui"),
+                checkboxInput("gbif_rank_keep_na", "Keep records with missing taxonRank", TRUE)
+              ),
+              checkboxInput("gbif_marine", "8. Marine species (ocean records pass, land and island records do not)", FALSE),
+              checkboxGroupInput("gbif_cc_tests", "CoordinateCleaner tests:",
+                                 choices = c("Equal longitude/latitude" = "equal", "Zeros" = "zeros",
+                                             "Valid range" = "validity", "Sea/land" = "seas",
+                                             "GBIF headquarters" = "gbif", "Biodiversity institutions" = "institutions",
+                                             "Capitals" = "capitals", "Country centroids" = "centroids",
+                                             "Outliers" = "outliers"),
+                                 selected = c("equal", "zeros", "validity", "seas")),
+              actionButton("gbif_apply", "Apply cleaning", class = "btn btn-warning"),
+              br(), br(),
+              htmlOutput("gbif_apply_status")
+            )
           ),
           div(
             class = "col-md-6",
@@ -185,6 +246,36 @@ shinyUI(
             actionButton("load_tree", "Load Tree", class = "btn btn-primary"),
             br(), br(),
             htmlOutput("tree_load_status")
+          )
+        ),
+        conditionalPanel(
+          condition = "input.occurrence_source == 'gbif'",
+          div(
+            class = "row",
+            style = "margin-top: 20px;",
+            div(
+              class = "col-md-12",
+              h4("Cleaning summary"),
+              htmlOutput("gbif_summary"),
+              DTOutput("gbif_log"),
+              br(),
+              leafletOutput("gbif_map", height = "500px"),
+              br(),
+              uiOutput("gbif_extra_cols_ui"),
+              actionButton("gbif_use", "Use these data", class = "btn btn-success"),
+              downloadButton("gbif_download_clean", "Download cleaned CSV"),
+              br(), br(),
+              htmlOutput("gbif_use_status"),
+              h4("Names flagged (information only)"),
+              h5("Irregular name format (step 1)"),
+              DTOutput("gbif_issues_irregular"),
+              h5("Names not found in the GBIF backbone (step 2)"),
+              DTOutput("gbif_issues_invalid"),
+              h5("Spelling suggestions (step 3)"),
+              DTOutput("gbif_spelling"),
+              h5("Synonyms replaced (step 2)"),
+              DTOutput("gbif_synonyms")
+            )
           )
         ),
         div(

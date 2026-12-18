@@ -8,7 +8,7 @@
 ## Instalação automática das dependências
 
 A partir de agora o app **instala sozinho** os pacotes que faltam quando é
-iniciado (shiny, raster, fossil, ggiraph, letsR, phytools, dismo, spdep, etc.).
+iniciado (shiny, raster, fossil, ggiraph, letsR, phytools, dismo, spdep, rgbif, CoordinateCleaner, etc.).
 Na primeira execução, se algum pacote estiver ausente, o R os baixa do CRAN
 (pode levar alguns minutos) e o app abre com uma notificação avisando o que foi
 instalado. Se algum pacote não puder ser instalado, o app para e mostra o
@@ -45,7 +45,8 @@ install.packages(c(
   "leaflet", "DT", "ape", "phytools", "dplyr", "tidyr", "ggplot2", 
   "plotly", "RColorBrewer", "sp", "sf", "raster", "terra", "viridis", 
   "geosphere", "vegan", "spdep", "devtools",
-  "dismo", "fossil", "letsR", "ggiraph"
+  "dismo", "fossil", "letsR", "ggiraph",
+  "rgbif", "CoordinateCleaner"
 ))
 ```
 

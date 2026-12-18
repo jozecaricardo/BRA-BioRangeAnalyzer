@@ -1004,6 +1004,56 @@ function(input, output, session) {
     return(data)
   }
 
+  # Store a new occurrence dataset (CSV load or GBIF cleaning) and reset everything
+  # that depends on the previous dataset. extra: data.frame(spp, <extra columns>) or NULL
+  register_occurrence <- function(data, extra = NULL) {
+    data_store$occurrence <- data
+    # Keep an untouched copy so Step 3 statistics can show the raw data
+    data_store$occurrence_raw <- data
+    # Keep the extra columns (e.g. genus or supra-specific taxon) for NDM groups
+    data_store$ndm_extra <- if (!is.null(extra) && ncol(extra) > 1) extra else NULL
+    data_store$analysis_occurrence <- NULL
+    data_store$analysis_tree <- NULL
+    data_store$problematic_taxa <- NULL
+    data_store$singleton_taxa <- NULL
+    data_store$doubleton_taxa <- NULL
+    data_store$duplicate_rows <- NULL
+    data_store$duplicate_taxa <- NULL
+    data_store$singleton_result <- NULL
+    data_store$pres_abs <- NULL
+    data_store$pres_abs_regular <- NULL
+    data_store$pres_abs_irregular <- NULL
+    data_store$mst_pres_abs <- NULL
+    data_store$mst_context <- NULL
+    data_store$loaded_shapefiles <- list()
+    data_store$loaded_rasters <- list()
+    data_store$shapefile_info <- list()
+    data_store$regular_grid_all_sf <- NULL
+    data_store$regular_grid_presence_sf <- NULL
+    data_store$regular_grid_presence_points_sf <- NULL
+    data_store$regular_grid_presence_extrap_sf <- NULL
+    data_store$regular_grid_presence_points_by_taxon <- list()
+    data_store$regular_grid_presence_extrap_by_taxon <- list()
+    data_store$regular_grid_presence_extrap_label <- NULL
+    data_store$regular_grid_presence_by_taxon <- list()
+    data_store$irregular_polygon_grids_by_taxon <- list()
+    data_store$regular_grid_res <- NULL
+    data_store$last_extrap_started_at <- NULL
+    data_store$last_extrap_taxa <- character(0)
+    data_store$extrap_log <- character(0)
+
+    if (!is.null(data_store$tree)) {
+      data_store$tree <- NULL
+      show_tree_node_labels(FALSE)
+      updateCheckboxInput(session, "use_clade_filter", value = FALSE)
+      updateSelectizeInput(session, "clade_node_id", choices = character(0), selected = character(0))
+      output$tree_load_status <- renderPrint({
+        cat("Previous tree was cleared to avoid mismatch with the newly loaded occurrence dataset.\n")
+        cat("Please reload the phylogenetic tree if you need tree-based analysis.\n")
+      })
+    }
+  }
+  
   read_occurrence_table <- function(file_info) {
     if (is.null(file_info)) {
       stop("No file selected")
@@ -1055,61 +1105,16 @@ function(input, output, session) {
 
         # Standardize and validate the data
         data <- standardize_occurrence_data(raw_occurrence)
-        data_store$occurrence <- data
-        # Keep an untouched copy so Step 3 statistics can show the raw data
-        data_store$occurrence_raw <- data
-        # Keep the extra columns (e.g. genus or supra-specific taxon) for NDM groups
+        # Extra columns (e.g. genus) for NDM groups
         raw_names <- tolower(names(raw_occurrence))
         extra_cols <- setdiff(unique(raw_names), c("spp", "long", "lat"))
+        occ_extra <- NULL
         if (length(extra_cols) > 0 && "spp" %in% raw_names) {
           names(raw_occurrence) <- raw_names
           occ_extra <- raw_occurrence[, c("spp", extra_cols), drop = FALSE]
           occ_extra$spp <- as.character(occ_extra$spp)
-          data_store$ndm_extra <- occ_extra
-        } else {
-          data_store$ndm_extra <- NULL
         }
-        data_store$analysis_occurrence <- NULL
-        data_store$analysis_tree <- NULL
-        data_store$problematic_taxa <- NULL
-        data_store$singleton_taxa <- NULL
-        data_store$doubleton_taxa <- NULL
-        data_store$duplicate_rows <- NULL
-        data_store$duplicate_taxa <- NULL
-        data_store$singleton_result <- NULL
-        data_store$pres_abs <- NULL
-        data_store$pres_abs_regular <- NULL
-        data_store$pres_abs_irregular <- NULL
-        data_store$mst_pres_abs <- NULL
-        data_store$mst_context <- NULL
-                data_store$loaded_shapefiles <- list()
-                data_store$loaded_rasters <- list()
-                data_store$shapefile_info <- list()
-                data_store$regular_grid_all_sf <- NULL
-                data_store$regular_grid_presence_sf <- NULL
-                data_store$regular_grid_presence_points_sf <- NULL
-                data_store$regular_grid_presence_extrap_sf <- NULL
-                data_store$regular_grid_presence_points_by_taxon <- list()
-                data_store$regular_grid_presence_extrap_by_taxon <- list()
-                data_store$regular_grid_presence_extrap_label <- NULL
-                data_store$regular_grid_presence_by_taxon <- list()
-                data_store$irregular_polygon_grids_by_taxon <- list()
-                data_store$regular_grid_res <- NULL
-                data_store$last_extrap_started_at <- NULL
-                data_store$last_extrap_taxa <- character(0)
-                data_store$extrap_log <- character(0)
-
-        if (!is.null(data_store$tree)) {
-          data_store$tree <- NULL
-          show_tree_node_labels(FALSE)
-          updateCheckboxInput(session, "use_clade_filter", value = FALSE)
-          updateSelectizeInput(session, "clade_node_id", choices = character(0), selected = character(0))
-          output$tree_load_status <- renderPrint({
-            cat("Previous tree was cleared to avoid mismatch with the newly loaded occurrence dataset.\n")
-            cat("Please reload the phylogenetic tree if you need tree-based analysis.\n")
-          })
-        }
-        
+        register_occurrence(data, occ_extra)
         output$data_status <- renderText({
           paste0(
             "<div style='display: flex; align-items: center; gap: 12px;'>",
@@ -1137,6 +1142,273 @@ function(input, output, session) {
     })
   })
   
+  # ===== GBIF / Darwin Core import (Step 1) =====
+  gbif_state <- reactiveValues(raw = NULL, info = NULL, cols = NULL, result = NULL, read_error = NULL, clean_error = NULL)
+
+  gbif_html_box <- function(color, title, detail = "") {
+    shiny::HTML(paste0(
+      "<div style='display: flex; align-items: center; gap: 12px;'>",
+      "<div style='width: 40px; height: 40px; background-color: ", color, "; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-size: 24px; font-weight: bold;'>", if (identical(color, "#28a745")) "✓" else "✗", "</div>",
+      "<div><strong style='color: ", color, "; font-size: 16px;'>", title, "</strong>",
+      if (nzchar(detail)) paste0("<br/><small style='color: #666;'>", detail, "</small>") else "",
+      "</div></div>"
+    ))
+  }
+
+  gbif_value_label <- function(v) ifelse(v == "__NA__", "(missing)", v)
+
+  observeEvent(input$gbif_read, {
+    gbif_state$raw <- NULL
+    gbif_state$read_error <- NULL
+    gbif_state$clean_error <- NULL
+    gbif_state$info <- NULL
+    gbif_state$cols <- NULL
+    gbif_state$result <- NULL
+    tryCatch({
+      fi <- input$gbif_file
+      if (is.null(fi)) {
+        stop("Please choose a GBIF download (.zip) or a Darwin Core CSV/TXT file.")
+      }
+      rd <- NULL
+      # (the value of withProgress is not guaranteed in all Shiny versions, so assign inside)
+      withProgress(message = "Reading occurrence file", value = 0, {
+        incProgress(0.3, detail = "Reading file")
+        rd <- gbif_read_occurrences(fi$datapath, fi$name)
+      })
+      cols <- gbif_detect_columns(names(rd$data))
+      gbif_require_columns(cols)
+      gbif_state$raw <- rd$data
+      gbif_state$info <- rd$info
+      gbif_state$cols <- cols
+
+      basis <- gbif_value_choices(rd$data, cols$basis, GBIF_BASIS_DEFAULT)
+      output$gbif_basis_choices_ui <- renderUI({
+        if (is.null(basis$values)) {
+          return(p(em("No basisOfRecord column in this file.")))
+        }
+        checkboxGroupInput("gbif_basis_keep", "Keep these basisOfRecord values:",
+                           choices = setNames(basis$values, gbif_value_label(basis$values)),
+                           selected = basis$selected)
+      })
+      ranks <- gbif_value_choices(rd$data, cols$rank, GBIF_RANK_DEFAULT)
+      output$gbif_rank_choices_ui <- renderUI({
+        if (is.null(ranks$values)) {
+          return(p(em("No taxonRank column in this file.")))
+        }
+        checkboxGroupInput("gbif_ranks", "Keep these taxonRank values:",
+                           choices = setNames(ranks$values, gbif_value_label(ranks$values)),
+                           selected = ranks$selected)
+      })
+      cand_cols <- setdiff(names(rd$data), c(cols$species, cols$lon, cols$lat))
+      default_extra <- intersect(c("genus", "family", "order", "countryCode", "basisOfRecord",
+                                   "year", "gbifID", "taxonRank", "scientificName"), cand_cols)
+      output$gbif_extra_cols_ui <- renderUI({
+        checkboxGroupInput("gbif_extra_cols",
+                           "Extra columns to keep in the cleaned CSV (spp, long and lat are always kept):",
+                           choices = cand_cols, selected = default_extra, inline = TRUE)
+      })
+      n_species <- length(unique(rd$data[[cols$species]][!is.na(rd$data[[cols$species]])]))
+      doi_txt <- if (!is.null(rd$info$doi)) {
+        paste0("<br/><small><strong>GBIF DOI:</strong> ", htmltools::htmlEscape(rd$info$doi), "</small>")
+      } else ""
+      cit_txt <- if (!is.null(rd$info$citation)) {
+        paste0("<br/><small><strong>Citation:</strong> ", htmltools::htmlEscape(gsub("\\s+", " ", rd$info$citation)), "</small>")
+      } else ""
+      output$gbif_file_info <- renderUI({
+        HTML(paste0(
+          gbif_html_box("#28a745", "File read successfully",
+                        paste0("File: ", htmltools::htmlEscape(rd$info$file),
+                               " | Rows: ", format(nrow(rd$data), big.mark = ","),
+                               " | Columns: ", ncol(rd$data),
+                               " | Species names: ", n_species)),
+          doi_txt, cit_txt))
+      })
+      output$gbif_apply_status <- renderUI(HTML(""))
+    }, error = function(e) {
+      gbif_state$read_error <- conditionMessage(e)
+      output$gbif_file_info <- renderUI({
+        HTML(gbif_html_box("#dc3545", "Error reading the file", htmltools::htmlEscape(conditionMessage(e))))
+      })
+    })
+  })
+
+  observeEvent(input$gbif_apply, {
+    gbif_state$clean_error <- NULL
+    gbif_state$result <- NULL
+    if (is.null(gbif_state$raw)) {
+      output$gbif_apply_status <- renderUI(HTML(gbif_html_box("#dc3545", "Read a GBIF file first.")))
+      return()
+    }
+    opts <- list(
+      name_case = isTRUE(input$gbif_name_case),
+      remove_irregular = isTRUE(input$gbif_remove_irregular),
+      genus_col = gbif_state$cols$genus,
+      check_backbone = isTRUE(input$gbif_check_backbone),
+      replace_synonyms = isTRUE(input$gbif_replace_synonyms),
+      remove_unmatched = isTRUE(input$gbif_remove_unmatched),
+      check_spelling = isTRUE(input$gbif_check_spelling),
+      apply_spelling = isTRUE(input$gbif_apply_spelling),
+      max_dist = as.integer(input$gbif_max_dist %||% 2),
+      remove_no_coords = isTRUE(input$gbif_remove_no_coords),
+      filter_basis = isTRUE(input$gbif_filter_basis),
+      basis_keep = setdiff(input$gbif_basis_keep %||% character(0), "__NA__"),
+      basis_keep_na = isTRUE(input$gbif_keep_na_basis),
+      filter_year = isTRUE(input$gbif_filter_year),
+      min_year = as.numeric(input$gbif_min_year %||% 1945),
+      year_keep_na = isTRUE(input$gbif_year_keep_na),
+      filter_rank = isTRUE(input$gbif_filter_rank),
+      ranks = setdiff(input$gbif_ranks %||% character(0), "__NA__"),
+      rank_keep_na = isTRUE(input$gbif_rank_keep_na),
+      cc_tests = input$gbif_cc_tests %||% character(0),
+      marine = isTRUE(input$gbif_marine),
+      extra_cols = input$gbif_extra_cols %||% character(0)
+    )
+    if (isTRUE(opts$filter_basis) && !is.null(gbif_state$cols$basis) &&
+        length(opts$basis_keep) == 0 && !opts$basis_keep_na) {
+      output$gbif_apply_status <- renderUI(HTML(gbif_html_box("#dc3545", "Select at least one basisOfRecord value to keep.")))
+      return()
+    }
+    res <- NULL
+    res <- tryCatch({
+      withProgress(message = "Cleaning occurrence data", value = 0, {
+        res <- gbif_run_cleaning(gbif_state$raw, gbif_state$cols, opts,
+                                 progress = function(i, n, detail) incProgress(1 / n, detail = detail))
+      })
+      res
+    }, error = function(e) e)
+    if (inherits(res, "error")) {
+      gbif_state$clean_error <- conditionMessage(res)
+      output$gbif_apply_status <- renderUI(HTML(gbif_html_box(
+        "#dc3545", "Error while cleaning", htmltools::htmlEscape(conditionMessage(res)))))
+      return()
+    }
+    gbif_state$result <- res
+    n_spp <- length(unique(res$app_data$spp[!is.na(res$app_data$spp)]))
+    output$gbif_apply_status <- renderUI({
+      HTML(gbif_html_box("#28a745", "Cleaning finished",
+                         paste0("Records: ", format(res$n_initial, big.mark = ","), " -> ",
+                                format(res$n_final, big.mark = ","), " | Species names: ", n_spp,
+                                " | Click 'Use these data' to continue.")))
+    })
+    output$gbif_summary <- renderUI({
+      HTML(paste0(
+        "<p><strong>Records kept:</strong> ", format(res$n_final, big.mark = ","),
+        " of ", format(res$n_initial, big.mark = ","),
+        " (", round(100 * res$n_final / max(1, res$n_initial), 1), "%) | <strong>Species names:</strong> ", n_spp,
+        if (!is.null(res$backbone_error)) {
+          paste0("<br/><span style='color:#dc3545'>GBIF backbone check skipped: ",
+                 htmltools::htmlEscape(res$backbone_error), "</span>")
+        } else "",
+        "</p><p>Red points were removed; green points were kept (samples of up to 20,000 points).</p>"))
+    })
+    output$gbif_log <- renderDT({
+      DT::datatable(res$log, rownames = FALSE, options = list(pageLength = 12, dom = "t", ordering = FALSE))
+    })
+    output$gbif_issues_irregular <- renderDT({
+      if (is.null(res$issues) || nrow(res$issues) == 0) {
+        DT::datatable(data.frame(name = "(none)", issue = "", n_records = integer(0)),
+                      rownames = FALSE, options = list(dom = "t", ordering = FALSE))
+      } else {
+        DT::datatable(res$issues, rownames = FALSE, options = list(pageLength = 10, dom = "tp"))
+      }
+    })
+    output$gbif_issues_invalid <- renderDT({
+      inv <- res$invalid
+      if (is.null(inv) || nrow(inv) == 0) {
+        DT::datatable(data.frame(name = character(0), n_records = integer(0)),
+                      rownames = FALSE, options = list(dom = "t", ordering = FALSE))
+      } else {
+        DT::datatable(inv, rownames = FALSE, options = list(pageLength = 10, dom = "tp"))
+      }
+    })
+    output$gbif_spelling <- renderDT({
+      sp <- res$spelling
+      if (is.null(sp) || nrow(sp) == 0) {
+        DT::datatable(data.frame(name = character(0), suggestion = character(0)),
+                      rownames = FALSE, options = list(dom = "t", ordering = FALSE))
+      } else {
+        DT::datatable(sp, rownames = FALSE, options = list(pageLength = 10, dom = "tp"))
+      }
+    })
+    output$gbif_synonyms <- renderDT({
+      syn <- res$synonyms
+      if (is.null(syn) || nrow(syn) == 0) {
+        DT::datatable(data.frame(name = character(0), new_name = character(0), n_records = integer(0)),
+                      rownames = FALSE, options = list(dom = "t", ordering = FALSE))
+      } else {
+        DT::datatable(syn, rownames = FALSE, options = list(pageLength = 10, dom = "tp"))
+      }
+    })
+  })
+
+  output$gbif_map <- renderLeaflet({
+    res <- gbif_state$result
+    if (is.null(res)) {
+      return(leaflet() %>% addProviderTiles(providers$CartoDB.Positron))
+    }
+    lon_col <- gbif_state$cols$lon
+    lat_col <- gbif_state$cols$lat
+    sample_xy <- function(df) {
+      df <- df[!is.na(df$long) & !is.na(df$lat) & df$long >= -180 & df$long <= 180 &
+                 df$lat >= -90 & df$lat <= 90, , drop = FALSE]
+      if (nrow(df) > GBIF_MAX_MAP_POINTS) df <- df[sample.int(nrow(df), GBIF_MAX_MAP_POINTS), , drop = FALSE]
+      df
+    }
+    keep_df <- sample_xy(data.frame(long = res$data[[lon_col]], lat = res$data[[lat_col]]))
+    rem_df <- sample_xy(data.frame(long = res$removed[[lon_col]], lat = res$removed[[lat_col]],
+                                   reason = res$removed$removal_step))
+    m <- leaflet() %>% addProviderTiles(providers$CartoDB.Positron)
+    if (nrow(rem_df) > 0) {
+      m <- m %>% addCircleMarkers(data = rem_df, lng = ~long, lat = ~lat, radius = 3,
+                                  color = "#dc3545", stroke = FALSE, fillOpacity = 0.45,
+                                  group = "Removed", popup = ~reason)
+    }
+    m <- m %>% addCircleMarkers(data = keep_df, lng = ~long, lat = ~lat, radius = 2,
+                                color = "#28a745", stroke = FALSE, fillOpacity = 0.6,
+                                group = "Kept") %>%
+      addLayersControl(overlayGroups = c("Kept", "Removed"),
+                       options = layersControlOptions(collapsed = FALSE))
+    m
+  })
+
+  observeEvent(input$gbif_use, {
+    res <- gbif_state$result
+    if (is.null(res)) {
+      output$gbif_use_status <- renderUI(HTML(gbif_html_box("#dc3545", "Run 'Apply cleaning' first.")))
+      return()
+    }
+    app <- res$app_data
+    ok_rows <- !is.na(app$spp) & !is.na(app$long) & !is.na(app$lat)
+    data <- data.frame(spp = as.character(app$spp[ok_rows]),
+                       long = as.numeric(app$long[ok_rows]),
+                       lat = as.numeric(app$lat[ok_rows]),
+                       stringsAsFactors = FALSE)
+    extra <- NULL
+    if (ncol(app) > 3) {
+      extra <- app[ok_rows, c("spp", setdiff(names(app), c("spp", "long", "lat"))), drop = FALSE]
+      extra$spp <- as.character(extra$spp)
+    }
+    if (nrow(data) == 0) {
+      output$gbif_use_status <- renderUI(HTML(gbif_html_box("#dc3545", "No records left to load.")))
+      return()
+    }
+    register_occurrence(data, extra)
+    output$gbif_use_status <- renderUI({
+      HTML(gbif_html_box("#28a745", "Occurrence data loaded successfully!",
+                         paste0("Rows: ", nrow(data_store$occurrence), " | Species: ",
+                                length(unique(data_store$occurrence$spp)))))
+    })
+    showNotification("Occurrence data loaded from the GBIF cleaning", type = "message")
+  })
+
+  output$gbif_download_clean <- downloadHandler(
+    filename = function() { "gbif_cleaned.csv" },
+    content = function(file) {
+      req(gbif_state$result)
+      write.csv(gbif_state$result$app_data, file, row.names = FALSE, na = "")
+    }
+  )
+
   observeEvent(input$load_tree, {
     tryCatch({
       if (is.null(input$tree_file)) {

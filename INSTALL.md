@@ -10,7 +10,7 @@
 ### Step 2: Install Required Packages
 
 From the current release, the app also installs missing packages automatically
-on startup (shiny, raster, fossil, ggiraph, letsR, phytools, dismo, spdep, ...).
+on startup (shiny, raster, fossil, ggiraph, letsR, phytools, dismo, spdep, rgbif, CoordinateCleaner, ...).
 To turn this off, run `options(bra.auto_install = FALSE)` before starting the
 app (or set `BRA_NO_AUTOINSTALL=1`). BioGeoBEARS (GitHub only) is never
 installed automatically.

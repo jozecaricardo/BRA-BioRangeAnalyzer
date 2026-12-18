@@ -28,7 +28,7 @@ BRA provides an integrated interface for the main analytical stages commonly req
 
 | Component | Scope |
 | --- | --- |
-| **Data input and validation** | Import of occurrence tables (`.csv` and `.txt`) and phylogenetic trees (`.nwk`, `.newick`, `.tre`, `.txt`, `.nex`, `.nexus`) |
+| **Data input and validation** | Import of occurrence tables (`.csv` and `.txt`), optional conversion of GBIF Darwin Core downloads, and phylogenetic trees (`.nwk`, `.newick`, `.tre`, `.txt`, `.nex`, `.nexus`) |
 | **Range extrapolation** | Buffers, convex hulls, minimum spanning tree (MST), and irregular-bin workflows |
 | **BioGeoBEARS analyses** | DEC, DEC+J, DIVALIKE, DIVALIKE+J, BAYAREALIKE, and BAYAREALIKE+J |
 | **Outputs and exports** | Export to BioGeoBEARS, TNT, NEXUS, and NDM-compatible formats, together with reports and visual outputs |
@@ -80,6 +80,22 @@ Species1,-51.2,-26.1
 Species2,-48.3,-24.5
 ```
 
+### GBIF / Darwin Core download (optional)
+In Step 1 you can choose "GBIF Darwin Core file (.zip, .csv, .txt)" instead of a prepared CSV/TXT. Upload the download from GBIF (the `.zip` with `occurrence.txt`, or the `occurrence.csv`/`.txt` file itself). The file must contain the columns `species`, `decimalLongitude` and `decimalLatitude`. The app then applies only the cleaning steps that you tick, shows a summary with the number of removed records per step, a map of the kept and removed points, and the lists of flagged names. Finally, "Use these data" loads the cleaned table into the normal workflow, and "Download cleaned CSV" saves it as `gbif_cleaned.csv` (`spp`, `long`, `lat` plus the extra columns you selected).
+
+| Step | Option | Notes |
+| --- | --- | --- |
+| 1 | Sentence case for taxon names | `belostoma PLEBEJUM` -> `Belostoma plebejum`; records with irregular names (non-alphabetic characters, wrong number of words) can be removed |
+| 2 | Validate names against the GBIF backbone | Needs internet (`rgbif`); synonyms can be replaced by the accepted name; unmatched names are listed and optionally removed |
+| 3 | Spelling suggestions | Edit distance (default 2) between names of the same genus; suggestions are shown and can be applied |
+| 4 | Remove records without coordinates | Missing, non-numeric or out-of-range values |
+| 5 | Remove unsuitable `basisOfRecord` | Defaults from the practice: HUMAN_OBSERVATION, OBSERVATION, PRESERVED_SPECIMEN, MATERIAL_SAMPLE, LIVING_SPECIMEN, MACHINE_OBSERVATION and missing values |
+| 6 | Exclude old records | Keeps `year` greater than the year you enter (off by default; 1945 suggested) |
+| 7 | Keep only some taxon ranks | Default: SPECIES (plus missing `taxonRank`) |
+| 8 | Marine species | Inverts the land/sea test of `CoordinateCleaner`: ocean records pass, land and island records do not |
+| Extra | `CoordinateCleaner` tests | Equal longitude/latitude, zeros, valid range, sea/land (selected by default) and, optionally, GBIF headquarters, institutions, capitals, centroids and outliers. The first run downloads Natural Earth data (needs internet) |
+
+The cleaned data are only loaded when you click "Use these data". Nothing is written to the project folders.
 ### Tree file
 
 | Accepted format | Extensions |

@@ -30,7 +30,9 @@ bra_required_packages <- function() {
     # Spatial analysis
     "sp", "sf", "raster", "terra", "geosphere",
     # Used in the range / MST / PAE-PCE steps
-    "fossil", "dismo", "letsR", "spdep", "vegan"
+    "fossil", "dismo", "letsR", "spdep", "vegan",
+    # GBIF / Darwin Core import and cleaning (Step 1)
+    "rgbif", "CoordinateCleaner"
   )
 }
 
@@ -63,14 +65,38 @@ bra_auto_install_enabled <- function() {
 
 # Install packages one by one so that one failure does not stop the others.
 # Returns list(installed = <character>, failed = <character>, messages = <character>)
+# Library used for installs: the first writable .libPaths() entry, otherwise
+# the user library (R_LIBS_USER), created if needed (the system library is
+# often not writable for a normal user).
+bra_install_lib <- function() {
+  libs <- .libPaths()
+  writable <- libs[file.access(libs, 2) == 0]
+  if (length(writable) > 0) {
+    return(writable[1])
+  }
+  user_lib <- Sys.getenv("R_LIBS_USER")
+  if (nzchar(user_lib)) {
+    dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
+    if (dir.exists(user_lib)) {
+      .libPaths(c(user_lib, .libPaths()))
+      return(user_lib)
+    }
+  }
+  NULL
+}
+
 bra_install_packages <- function(pkgs, repos = bra_cran_repo()) {
   installed <- character(0)
   failed <- character(0)
   messages <- character(0)
+  lib <- bra_install_lib()
+  if (is.null(lib)) {
+    message("[BRA] No writable R library found; using the default library.")
+  }
   for (pkg in pkgs) {
     message(sprintf("[BRA] Installing '%s' (this can take a few minutes) ...", pkg))
     msg <- tryCatch({
-      utils::install.packages(pkg, repos = repos, dependencies = TRUE, quiet = FALSE)
+      utils::install.packages(pkg, lib = lib, repos = repos, dependencies = TRUE, quiet = FALSE)
       NULL
     }, error = function(e) conditionMessage(e), warning = function(w) conditionMessage(w))
     if (bra_pkg_installed(pkg)) {

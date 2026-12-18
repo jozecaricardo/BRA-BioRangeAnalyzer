@@ -26,6 +26,7 @@ library(terra)   # Load terra after raster to avoid method conflicts
 tryCatch({
   source("all_functions.R", local = FALSE)
   source("biogeobears_range_methods.R", local = FALSE)
+  source("gbif_import.R", local = FALSE)
 }, error = function(e) {
   warning("Could not source custom functions: ", e$message)
 })
@@ -114,9 +115,9 @@ if (!requireNamespace("BioGeoBEARS", quietly = TRUE)) {
     paste(
       "Optional package 'BioGeoBEARS' is not installed.",
       "BioGeoBEARS analysis/ancestral-range plotting tabs will not run until installed.",
-      "Install using:",
-      "install.packages('devtools', repos='https://cloud.r-project.org')",
-      "devtools::install_github('nmatzke/BioGeoBEARS', INSTALL_opts='--byte-compile', upgrade='never')",
+      "Install using (see https://github.com/nmatzke/BioGeoBEARS):",
+      "install.packages(c('pak', 'rexpokit', 'cladoRcpp'), repos='https://cloud.r-project.org')",
+      "pak::pkg_install(pkg='nmatzke/BioGeoBEARS', lib=NULL, upgrade=FALSE, ask=FALSE, dependencies=FALSE)",
       sep = "\n"
     )
   )

@@ -46,6 +46,8 @@ cran_packages <- c(
   "sp", "sf", "raster", "terra", "geosphere",
   # Used in the range / MST / PAE-PCE steps
   "fossil", "dismo", "letsR", "spdep", "vegan",
+  # GBIF / Darwin Core import and cleaning (Step 1)
+  "rgbif", "CoordinateCleaner",
   
   # Optimization
   "GenSA", "FD",
@@ -102,8 +104,8 @@ cat("  It must be installed from GitHub: nmatzke/BioGeoBEARS\n\n")
 
 if (!requireNamespace("BioGeoBEARS", quietly = TRUE)) {
   cat("  Installing BioGeoBEARS from GitHub...\n")
-  if (!requireNamespace("remotes", quietly = TRUE)) install.packages("remotes")
-  remotes::install_github("nmatzke/BioGeoBEARS", upgrade = "never")
+  if (!requireNamespace("pak", quietly = TRUE)) install.packages("pak")
+  pak::pkg_install(pkg = "nmatzke/BioGeoBEARS", lib = NULL, upgrade = FALSE, ask = FALSE, dependencies = FALSE)
   cat("  Done.\n\n")
 } else {
   cat("  BioGeoBEARS already installed.\n\n")
@@ -135,7 +137,7 @@ if (all(installed)) {
   cat("\n  Troubleshooting:\n")
   cat("    - Check your internet connection\n")
   cat("    - For Bioconductor packages: BiocManager::install('package_name')\n")
-  cat("    - For BioGeoBEARS: remotes::install_github('nmatzke/BioGeoBEARS')\n")
+  cat("    - For BioGeoBEARS: pak::pkg_install(pkg = 'nmatzke/BioGeoBEARS', lib = NULL, upgrade = FALSE, ask = FALSE, dependencies = FALSE)\n")
   cat("    - For ggtree: BiocManager::install('ggtree')\n")
   cat("    - On macOS, you may need Xcode: xcode-select --install\n")
   cat("    - On Linux, you may need: sudo apt install libgdal-dev libproj-dev\n")
