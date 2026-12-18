@@ -103,6 +103,65 @@ shinyUI(
           margin-top: 10px;
           font-weight: 500;
         }
+        .gbif-filter-box {
+          background-color: #f9fbfd;
+          border: 1px solid #d6e2ef;
+          border-left: 4px solid #2c5aa0;
+          border-radius: 4px;
+          padding: 12px 15px;
+          margin-bottom: 14px;
+        }
+        .gbif-filter-box h5 {
+          margin-top: 0;
+          margin-bottom: 4px;
+          font-size: 15px;
+          font-weight: 600;
+          color: #2c5aa0;
+        }
+        .gbif-filter-desc {
+          font-size: 12.5px;
+          color: #555;
+          margin-bottom: 10px;
+        }
+        .gbif-suboptions {
+          margin-left: 20px;
+          padding-left: 12px;
+          border-left: 2px solid #cbd9e8;
+          margin-bottom: 8px;
+        }
+        .viz-layer-bar {
+          background-color: #f9fbfd;
+          border: 1px solid #d6e2ef;
+          border-left: 4px solid #2c5aa0;
+          border-radius: 4px;
+          padding: 10px 12px;
+          margin-top: 10px;
+          margin-bottom: 6px;
+        }
+        .viz-layer-chips {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-top: 8px;
+        }
+        .viz-layer-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          background-color: #ffffff;
+          border: 1px solid #cbd9e8;
+          border-radius: 4px;
+          padding: 4px 8px;
+          font-size: 12.5px;
+        }
+        .viz-layer-chip .btn {
+          padding: 1px 6px;
+          font-size: 11.5px;
+        }
+        .leaflet-control-layers-overlays {
+          max-height: 460px;
+          overflow-y: auto;
+        }
       "))
     ),
     
@@ -197,42 +256,74 @@ shinyUI(
               br(), br(),
               htmlOutput("gbif_file_info"),
               hr(),
-              h5("Cleaning steps"),
-              checkboxInput("gbif_name_case", "1. Sentence case for taxon names (lower case except the first letter)", TRUE),
-              checkboxInput("gbif_remove_irregular", "Remove records with irregular names (non-alphabetic characters, wrong number of words)", TRUE),
-              checkboxInput("gbif_check_backbone", "2. Validate names against the GBIF backbone (needs internet)", TRUE),
-              checkboxInput("gbif_replace_synonyms", "Replace synonyms by the accepted name", FALSE),
-              checkboxInput("gbif_remove_unmatched", "Remove records whose name is not found in the GBIF backbone", FALSE),
-              checkboxInput("gbif_check_spelling", "3. Flag possible spelling mistakes (edit distance within the same genus)", TRUE),
-              checkboxInput("gbif_apply_spelling", "Apply the spelling suggestions", FALSE),
-              numericInput("gbif_max_dist", "Maximum edit distance", 2, min = 1, max = 5, step = 1),
-              checkboxInput("gbif_remove_no_coords", "4. Remove records without coordinates", TRUE),
-              checkboxInput("gbif_filter_basis", "5. Remove records with unsuitable basisOfRecord", TRUE),
-              conditionalPanel(
-                condition = "input.gbif_filter_basis",
-                uiOutput("gbif_basis_choices_ui"),
-                checkboxInput("gbif_keep_na_basis", "Keep records with missing basisOfRecord", TRUE)
+              div(
+                class = "gbif-filter-box",
+                h5("A. Taxonomic Name Cleaning"),
+                p(class = "gbif-filter-desc", "Filter taxonomic ranks and standardise or validate cited taxon names."),
+                checkboxInput("gbif_filter_rank", "Keep only records identified at selected taxonomic ranks", TRUE),
+                conditionalPanel(
+                  condition = "input.gbif_filter_rank",
+                  div(
+                    class = "gbif-suboptions",
+                    uiOutput("gbif_rank_choices_ui"),
+                    checkboxInput("gbif_rank_keep_na", "Keep records with missing taxonRank", TRUE)
+                  )
+                ),
+                checkboxInput("gbif_name_case", "Format taxon names in sentence case (lower case except the first letter)", TRUE),
+                checkboxInput("gbif_remove_irregular", "Remove records with irregular names (non-alphabetic characters, wrong number of words)", TRUE),
+                checkboxInput("gbif_check_backbone", "Validate names against the GBIF backbone (needs internet)", TRUE),
+                conditionalPanel(
+                  condition = "input.gbif_check_backbone",
+                  div(
+                    class = "gbif-suboptions",
+                    checkboxInput("gbif_replace_synonyms", "Replace synonyms by the accepted name", FALSE),
+                    checkboxInput("gbif_remove_unmatched", "Remove records whose name is not found in the GBIF backbone", FALSE)
+                  )
+                ),
+                checkboxInput("gbif_check_spelling", "Flag possible spelling discrepancies (edit distance within the same genus)", TRUE),
+                conditionalPanel(
+                  condition = "input.gbif_check_spelling",
+                  div(
+                    class = "gbif-suboptions",
+                    checkboxInput("gbif_apply_spelling", "Apply spelling suggestions automatically", FALSE),
+                    numericInput("gbif_max_dist", "Maximum edit distance", 2, min = 1, max = 5, step = 1)
+                  )
+                )
               ),
-              checkboxInput("gbif_filter_year", "6. Exclude records older than a given year", FALSE),
-              conditionalPanel(
-                condition = "input.gbif_filter_year",
-                numericInput("gbif_min_year", "Keep records with year greater than", 1945, min = 1800, max = 2100, step = 1),
-                checkboxInput("gbif_year_keep_na", "Keep records with missing year", FALSE)
+              div(
+                class = "gbif-filter-box",
+                h5("B. Geographic Coordinate & Record Cleaning"),
+                p(class = "gbif-filter-desc", "Remove missing or suspicious coordinates, configure marine filtering, and filter by record source or year."),
+                checkboxInput("gbif_remove_no_coords", "Remove records without coordinates", TRUE),
+                checkboxInput("gbif_marine", "Marine species (keep ocean records; exclude continents and islands)", FALSE),
+                checkboxGroupInput("gbif_cc_tests", "CoordinateCleaner spatial tests:",
+                                   choices = c("Equal longitude/latitude" = "equal", "Zeros" = "zeros",
+                                               "Valid range" = "validity", "Sea/land" = "seas",
+                                               "GBIF headquarters" = "gbif", "Biodiversity institutions" = "institutions",
+                                               "Capitals" = "capitals", "Country centroids" = "centroids",
+                                               "Outliers" = "outliers"),
+                                   selected = c("equal", "zeros", "validity", "seas")),
+                tags$hr(style = "margin: 10px 0;"),
+                tags$p(strong("Record provenance & collection year"), style = "margin-bottom: 6px; color: #2c5aa0; font-size: 13.5px;"),
+                checkboxInput("gbif_filter_basis", "Remove records with unsuitable basisOfRecord", TRUE),
+                conditionalPanel(
+                  condition = "input.gbif_filter_basis",
+                  div(
+                    class = "gbif-suboptions",
+                    uiOutput("gbif_basis_choices_ui"),
+                    checkboxInput("gbif_keep_na_basis", "Keep records with missing basisOfRecord", TRUE)
+                  )
+                ),
+                checkboxInput("gbif_filter_year", "Exclude records older than a given year", FALSE),
+                conditionalPanel(
+                  condition = "input.gbif_filter_year",
+                  div(
+                    class = "gbif-suboptions",
+                    numericInput("gbif_min_year", "Keep records with year greater than", 1945, min = 1800, max = 2100, step = 1),
+                    checkboxInput("gbif_year_keep_na", "Keep records with missing year", FALSE)
+                  )
+                )
               ),
-              checkboxInput("gbif_filter_rank", "7. Keep only records identified at the selected ranks", TRUE),
-              conditionalPanel(
-                condition = "input.gbif_filter_rank",
-                uiOutput("gbif_rank_choices_ui"),
-                checkboxInput("gbif_rank_keep_na", "Keep records with missing taxonRank", TRUE)
-              ),
-              checkboxInput("gbif_marine", "8. Marine species (ocean records pass, land and island records do not)", FALSE),
-              checkboxGroupInput("gbif_cc_tests", "CoordinateCleaner tests:",
-                                 choices = c("Equal longitude/latitude" = "equal", "Zeros" = "zeros",
-                                             "Valid range" = "validity", "Sea/land" = "seas",
-                                             "GBIF headquarters" = "gbif", "Biodiversity institutions" = "institutions",
-                                             "Capitals" = "capitals", "Country centroids" = "centroids",
-                                             "Outliers" = "outliers"),
-                                 selected = c("equal", "zeros", "validity", "seas")),
               actionButton("gbif_apply", "Apply cleaning", class = "btn btn-warning"),
               br(), br(),
               htmlOutput("gbif_apply_status")
@@ -267,14 +358,14 @@ shinyUI(
               br(), br(),
               htmlOutput("gbif_use_status"),
               h4("Names flagged (information only)"),
-              h5("Irregular name format (step 1)"),
+              h5("Irregular name format"),
               DTOutput("gbif_issues_irregular"),
-              h5("Names not found in the GBIF backbone (step 2)"),
+              h5("Names not found in the GBIF backbone"),
               DTOutput("gbif_issues_invalid"),
-              h5("Spelling suggestions (step 3)"),
-              DTOutput("gbif_spelling"),
-              h5("Synonyms replaced (step 2)"),
-              DTOutput("gbif_synonyms")
+              h5("Synonyms replaced"),
+              DTOutput("gbif_synonyms"),
+              h5("Spelling suggestions"),
+              DTOutput("gbif_spelling")
             )
           )
         ),
@@ -1047,7 +1138,8 @@ shinyUI(
                 actionButton("clear_visual_outputs", "Clear Output Layers", class = "btn btn-warning btn-sm"),
                 br(),
                 p("Colors are automatically assigned by species/layer and applied immediately after extrapolation.", style = "font-size: 12px; color: #666;"),
-                p("Grid/raster files are still generated for outputs; map controls focus on shapefile/vector layers.", style = "font-size: 12px; color: #666;")
+                p("Grid/raster files are still generated for outputs; map controls focus on shapefile/vector layers.", style = "font-size: 12px; color: #666;"),
+                uiOutput("viz_layer_type_controls_ui")
               )
             ),
             uiOutput("distribution_map_panel")

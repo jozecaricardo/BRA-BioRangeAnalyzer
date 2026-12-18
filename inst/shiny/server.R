@@ -5071,11 +5071,137 @@ function(input, output, session) {
   })
   
   distribution_visible_groups <- reactiveVal(NULL)
+  distribution_layer_catalog <- reactiveVal(list())
   polygon_opacity_debounced <- shiny::debounce(reactive(input$polygon_opacity %||% 0.5), millis = 250)
 
   observeEvent(input$distribution_map_groups, {
     distribution_visible_groups(input$distribution_map_groups)
   }, ignoreInit = TRUE)
+
+  # Group overlay layer names by layer type for quick bulk Show/Hide controls
+  classify_distribution_groups <- function(overlay_groups, secondary_names = character(0), grid_res_txt = NULL) {
+    overlay_groups <- unique(as.character(overlay_groups))
+    overlay_groups <- overlay_groups[!is.na(overlay_groups) & nzchar(overlay_groups)]
+    if (length(overlay_groups) == 0) {
+      return(list())
+    }
+
+    study_set <- unique(c("Study Area", as.character(secondary_names)))
+    is_study <- overlay_groups %in% study_set
+    is_grid <- !is_study & (grepl("^Grid ", overlay_groups) | grepl(" - Grid$", overlay_groups))
+    is_polygon <- !is_study & !is_grid & grepl(" - Polygon$", overlay_groups)
+    is_track <- !is_study & !is_grid & !is_polygon & grepl(" - Tracks$", overlay_groups)
+    is_point <- !is_study & !is_grid & !is_polygon & !is_track & grepl(" - Points$", overlay_groups)
+    is_raster <- !is_study & !is_grid & !is_polygon & !is_track & !is_point &
+      (grepl(" - Presence raster$", overlay_groups) | grepl(" - Raster$", overlay_groups))
+    is_occ <- !is_study & !is_grid & !is_polygon & !is_track & !is_point & !is_raster &
+      grepl(" - Occurrence points$", overlay_groups)
+    is_other <- !(is_study | is_grid | is_polygon | is_track | is_point | is_raster | is_occ)
+
+    grid_label <- if (!is.null(grid_res_txt) && nzchar(grid_res_txt) &&
+                      any(grepl(paste0("^Grid ", grid_res_txt, " x ", grid_res_txt, " deg"), overlay_groups))) {
+      paste0("Grid ", grid_res_txt, " x ", grid_res_txt, " deg")
+    } else {
+      "Grid layers"
+    }
+
+    defs <- list(
+      study_area = list(label = "Study Area", groups = overlay_groups[is_study]),
+      grid = list(label = grid_label, groups = overlay_groups[is_grid]),
+      polygons = list(label = "Extrapolated polygons", groups = overlay_groups[is_polygon]),
+      tracks = list(label = "MST tracks", groups = overlay_groups[is_track]),
+      points = list(label = "Point layers", groups = overlay_groups[is_point]),
+      rasters = list(label = "Presence rasters", groups = overlay_groups[is_raster]),
+      occurrence_points = list(label = "Occurrence points", groups = overlay_groups[is_occ]),
+      other = list(label = "Other layers", groups = overlay_groups[is_other])
+    )
+
+    Filter(function(x) length(x$groups) > 0, defs)
+  }
+
+  output$viz_layer_type_controls_ui <- renderUI({
+    catalog <- distribution_layer_catalog()
+    if (is.null(catalog) || length(catalog) == 0) {
+      return(NULL)
+    }
+
+    total_layers <- sum(vapply(catalog, function(x) length(x$groups), integer(1)))
+    layer_word <- if (total_layers == 1L) "layer" else "layers"
+    chips <- lapply(names(catalog), function(cat_id) {
+      entry <- catalog[[cat_id]]
+      div(
+        class = "viz-layer-chip",
+        tags$span(
+          strong(entry$label),
+          sprintf(" (%d)", length(entry$groups))
+        ),
+        actionButton(paste0("viz_show_", cat_id), "Show", class = "btn btn-default btn-xs"),
+        actionButton(paste0("viz_hide_", cat_id), "Hide", class = "btn btn-default btn-xs")
+      )
+    })
+
+    div(
+      class = "viz-layer-bar",
+      div(
+        style = "display: flex; align-items: center; flex-wrap: wrap; gap: 8px;",
+        tags$span(
+          strong("Quick layer visibility by type"),
+          sprintf(" (%d %s):", total_layers, layer_word),
+          style = "color: #2c5aa0; font-size: 13px;"
+        ),
+        actionButton("viz_show_all_layers", "Show all", class = "btn btn-primary btn-xs"),
+        actionButton("viz_hide_all_layers", "Hide all", class = "btn btn-default btn-xs")
+      ),
+      div(class = "viz-layer-chips", chips)
+    )
+  })
+
+  observeEvent(input$viz_show_all_layers, {
+    catalog <- distribution_layer_catalog()
+    all_groups <- unique(unlist(lapply(catalog, `[[`, "groups"), use.names = FALSE))
+    if (length(all_groups) > 0) {
+      leaflet::leafletProxy("distribution_map") %>% leaflet::showGroup(all_groups)
+      distribution_visible_groups(all_groups)
+    }
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$viz_hide_all_layers, {
+    catalog <- distribution_layer_catalog()
+    all_groups <- unique(unlist(lapply(catalog, `[[`, "groups"), use.names = FALSE))
+    if (length(all_groups) > 0) {
+      leaflet::leafletProxy("distribution_map") %>% leaflet::hideGroup(all_groups)
+      distribution_visible_groups(character(0))
+    }
+  }, ignoreInit = TRUE)
+
+  for (cat_id_val in c("study_area", "grid", "polygons", "tracks", "points", "rasters", "occurrence_points", "other")) {
+    local({
+      cat_id <- cat_id_val
+      observeEvent(input[[paste0("viz_show_", cat_id)]], {
+        catalog <- distribution_layer_catalog()
+        entry <- catalog[[cat_id]]
+        if (!is.null(entry) && length(entry$groups) > 0) {
+          leaflet::leafletProxy("distribution_map") %>% leaflet::showGroup(entry$groups)
+          all_groups <- unique(unlist(lapply(catalog, `[[`, "groups"), use.names = FALSE))
+          cur <- distribution_visible_groups()
+          if (is.null(cur)) cur <- all_groups
+          distribution_visible_groups(unique(c(cur, entry$groups)))
+        }
+      }, ignoreInit = TRUE)
+
+      observeEvent(input[[paste0("viz_hide_", cat_id)]], {
+        catalog <- distribution_layer_catalog()
+        entry <- catalog[[cat_id]]
+        if (!is.null(entry) && length(entry$groups) > 0) {
+          leaflet::leafletProxy("distribution_map") %>% leaflet::hideGroup(entry$groups)
+          all_groups <- unique(unlist(lapply(catalog, `[[`, "groups"), use.names = FALSE))
+          cur <- distribution_visible_groups()
+          if (is.null(cur)) cur <- all_groups
+          distribution_visible_groups(setdiff(cur, entry$groups))
+        }
+      }, ignoreInit = TRUE)
+    })
+  }
 
   output$distribution_map <- renderLeaflet({
     poly_opacity <- polygon_opacity_debounced()
@@ -5549,6 +5675,12 @@ function(input, output, session) {
     }
 
     overlay_groups <- unique(overlay_groups)
+    secondary_names <- if (!is.null(data_store$secondary_study_areas)) names(data_store$secondary_study_areas) else character(0)
+    distribution_layer_catalog(classify_distribution_groups(
+      overlay_groups = overlay_groups,
+      secondary_names = secondary_names,
+      grid_res_txt = grid_res_txt
+    ))
     
     # Add layer control
     m <- m %>%
