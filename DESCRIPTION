@@ -13,7 +13,8 @@ Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Imports: shiny, shinydashboard, shinyjs, shinyWidgets, shinythemes,
         leaflet, DT, ape, phangorn, TreeSearch, dplyr, tidyr, ggplot2, plotly, RColorBrewer,
-        BioGeoBEARS, raster, terra, sp, sf, geosphere, ggtree, ggiraph, phytools
+        BioGeoBEARS, raster, terra, sp, sf, geosphere, ggtree, ggiraph, phytools,
+        fossil, dismo, letsR, spdep, vegan
 Suggests: GenSA, FD, snow, parallel, rexpokit, cladoRcpp,
         markdown, knitr,
         testthat (>= 3.0.0)

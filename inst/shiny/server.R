@@ -1,5 +1,28 @@
 function(input, output, session) {
-  
+  # Dependency status from global.R: inform the user when packages were installed
+  # automatically at startup (or when some could not be installed).
+  session$onFlushed(function() {
+    st <- get0(".bra_dep_status", envir = globalenv(), inherits = FALSE)
+    if (is.null(st) || (length(st$installed_now) == 0 && length(st$failed) == 0)) {
+      return(invisible(NULL))
+    }
+    if (length(st$installed_now) > 0) {
+      shiny::showNotification(
+        paste0("Missing R packages installed automatically: ",
+               paste(st$installed_now, collapse = ", "),
+               ". Restart the app to use them if something does not work."),
+        type = "message", duration = 15
+      )
+    }
+    if (length(st$failed) > 0) {
+      shiny::showNotification(
+        paste0("Could not install: ", paste(st$failed, collapse = ", "),
+               ". See the R console and install them manually (see README_INSTALL.md)."),
+        type = "error", duration = NULL
+      )
+    }
+  }, once = TRUE)
+
   # Render dynamic extrapolation method info
   output$extrap_method_info_ui <- renderUI({
     if (input$extrap_method == "occurrence_only") {

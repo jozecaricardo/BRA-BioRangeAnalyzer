@@ -5,6 +5,27 @@
 - R 4.0 ou superior
 - RStudio (recomendado)
 
+## Instalação automática das dependências
+
+A partir de agora o app **instala sozinho** os pacotes que faltam quando é
+iniciado (shiny, raster, fossil, ggiraph, letsR, phytools, dismo, spdep, etc.).
+Na primeira execução, se algum pacote estiver ausente, o R os baixa do CRAN
+(pode levar alguns minutos) e o app abre com uma notificação avisando o que foi
+instalado. Se algum pacote não puder ser instalado, o app para e mostra o
+comando de instalação para copiar e colar.
+
+Para desligar a instalação automática, rode antes de abrir o app:
+
+```r
+options(bra.auto_install = FALSE)
+```
+
+(Ou use a variável de ambiente `BRA_NO_AUTOINSTALL=1`.) Nesse caso o app para
+com a lista dos pacotes que faltam.
+
+O pacote BioGeoBEARS vem do GitHub e **não** é instalado automaticamente; ele
+é opcional (veja abaixo).
+
 ## Instalação Passo a Passo
 
 ### 1. Instalar Dependências
@@ -23,7 +44,8 @@ install.packages(c(
   "shiny", "shinydashboard", "shinyjs", "shinyWidgets", "shinythemes",
   "leaflet", "DT", "ape", "phytools", "dplyr", "tidyr", "ggplot2", 
   "plotly", "RColorBrewer", "sp", "sf", "raster", "terra", "viridis", 
-  "geosphere", "vegan", "spdep", "devtools"
+  "geosphere", "vegan", "spdep", "devtools",
+  "dismo", "fossil", "letsR", "ggiraph"
 ))
 ```
 

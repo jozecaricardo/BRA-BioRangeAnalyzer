@@ -1,26 +1,27 @@
 # Global configuration and shared resources for BRA (BioRangeAnalyzer Shiny)
-
+# ---------------------------------------------------------------------------
+# 0. Dependencies FIRST: nothing is loaded below before the check, so a missing
+#    package is installed automatically instead of crashing the app with
+#    "there is no package called ...". See check_dependencies.R.
+# ---------------------------------------------------------------------------
+source("check_dependencies.R", local = TRUE)
+.bra_dep_status <- tryCatch(
+  bra_ensure_dependencies(),
+  error = function(e) list(ok = FALSE, missing_after = bra_required_packages(),
+                           installed_now = character(0), failed = character(0),
+                           auto = FALSE, skipped = FALSE,
+                           messages = conditionMessage(e))
+)
+if (!isTRUE(.bra_dep_status$ok)) {
+  stop(
+    "BioRangeAnalyzer cannot start: the following R packages are missing:\n  - ",
+    paste(.bra_dep_status$missing_after, collapse = "\n  - "),
+    "\n\nInstall them with:\n  ", bra_install_hint(.bra_dep_status$missing_after),
+    call. = FALSE
+  )
+}
 library(raster)  # Load raster before terra to avoid conflicts
 library(terra)   # Load terra after raster to avoid method conflicts
-# Check dependencies first
-source("check_dependencies.R", local = TRUE)
-
-# Check if all dependencies are installed
-dep_check <- check_and_install_dependencies()
-
-if (!dep_check$all_installed) {
-  cat("\n=== MISSING DEPENDENCIES ===")
-  cat("\nThe following packages are missing:")
-  cat(paste("  -", dep_check$missing_packages, collapse = "\n"), "\n\n")
-  cat("Installing missing packages...\n")
-  
-  if (!install_missing_dependencies(dep_check$missing_packages)) {
-    cat("\n✗ Failed to install some packages.")
-    cat("\nPlease install them manually using:")
-    cat("\ninstall.packages(c(", paste(paste0('"', dep_check$missing_packages, '"'), collapse = ", "), "))\n")
-  }
-}
-
 # Source all custom functions
 tryCatch({
   source("all_functions.R", local = FALSE)
@@ -84,11 +85,8 @@ tryCatch({
 })
 
 # Load required packages with error handling
-required_packages <- c(
-  "shiny", "shinydashboard", "shinyjs", "shinyWidgets", "shinythemes",
-  "leaflet", "DT", "ape", "phangorn", "TreeSearch", "dplyr", "tidyr", "ggplot2", "plotly", 
-  "RColorBrewer", "stats", "sp", "raster", "terra", "sf", "viridis", "geosphere", "fossil"
-)
+required_packages <- setdiff(bra_required_packages(),
+                              c("spdep", "phytools", "vegan", "letsR", "dismo"))
 
 for (pkg in required_packages) {
   tryCatch({
@@ -99,7 +97,7 @@ for (pkg in required_packages) {
 }
 
 # Optional packages (loaded if available)
-optional_packages <- c("BioGeoBEARS", "phytools", "vegan", "spdep", "rgeos", "rgdal")
+optional_packages <- c("BioGeoBEARS", "phytools", "vegan", "spdep", "letsR", "dismo", "rgeos", "rgdal")
 
 for (pkg in optional_packages) {
   if (requireNamespace(pkg, quietly = TRUE)) {

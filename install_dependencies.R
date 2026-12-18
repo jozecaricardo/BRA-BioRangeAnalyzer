@@ -44,6 +44,8 @@ cran_packages <- c(
   
   # Spatial analysis
   "sp", "sf", "raster", "terra", "geosphere",
+  # Used in the range / MST / PAE-PCE steps
+  "fossil", "dismo", "letsR", "spdep", "vegan",
   
   # Optimization
   "GenSA", "FD",
